@@ -3,7 +3,7 @@
 Every change that goes into a release is listed here, newest release first.
 Add each change under **Unreleased** when it is made.
 
-## Unreleased
+## v0.0.1 - 2026-12-06
 
 - First version, made from
   [vscp-demo-esp32-lcd](https://github.com/grodansparadis/vscp-demo-esp32-lcd)
