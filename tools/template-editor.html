@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VSCP T-Display S3 template editor</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Trebuchet MS,Verdana,sans-serif;background:#09141b;color:#edf6f7;font-size:14px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 14px;background:#123543;border-bottom:1px solid #2a5566}
+header h1{font-size:1.15rem;margin:0 12px 0 0;color:#f7c66b}
+header .sp{flex:1}
+button{border:0;border-radius:8px;background:#dfeaea;color:#11222a;padding:7px 12px;font-weight:700;cursor:pointer;font-size:.85rem}
+button:hover{filter:brightness(1.15)}
+button.g{background:#63bf82;color:#082114}
+button.r{background:#d96a60;color:#fff}
+button.y{background:#e8bf63;color:#3c2b00}
+button.s{padding:4px 8px;font-size:.78rem}
+input,select,textarea{padding:6px 8px;border-radius:6px;border:1px solid #c9d7da;background:#edf4f5;color:#11222a;font-size:.85rem}
+input[type=checkbox]{width:auto}
+textarea{width:100%;font-family:monospace}
+#conn{display:none;gap:6px;align-items:center}
+#conn input{width:150px}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,460px);gap:14px;padding:14px}
+@media (max-width:900px){main{grid-template-columns:1fr}}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px}
+.tabs button{background:#1d4655;color:#edf6f7}
+.tabs button.on{background:#f7c66b;color:#3c2b00}
+.panel{background:rgba(255,255,255,.04);border:1px solid rgba(144,210,220,.15);border-radius:12px;padding:12px}
+.item{border:1px solid #2c5a6a;border-radius:10px;padding:10px;margin:0 0 10px;background:#0f2530}
+.item.sel{border-color:#f7c66b}
+.item h3{margin:0 0 8px;font-size:1rem;display:flex;gap:6px;align-items:center;cursor:pointer}
+.item h3 .nm{flex:1;color:#f7c66b}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin:6px 0}
+.row label{display:flex;flex-direction:column;font-size:.75rem;color:#9eb4b8;gap:2px}
+.row label.ck{flex-direction:row;align-items:center;gap:4px;color:#edf6f7;font-size:.85rem}
+.w1{width:70px}.w2{width:110px}.w3{width:170px}.w4{width:260px}.wf{flex:1;min-width:220px}
+.line{display:flex;gap:6px;align-items:center;margin:4px 0}
+.line input.t{flex:1;font-family:monospace}
+.prev{position:sticky;top:10px;align-self:start}
+.lcdbox{display:flex;justify-content:center;padding:12px;background:#2a2f33;border-radius:12px}
+canvas{image-rendering:pixelated;max-width:100%}
+.info{font-size:.8rem;color:#9eb4b8;margin:8px 0}
+.warn{color:#ff9a7a}
+.ok{color:#63bf82}
+.grid{display:inline-grid;gap:1px;background:#244;padding:1px;user-select:none;margin:6px 0}
+.grid div{width:14px;height:14px;background:#cfe0c8;cursor:pointer}
+.grid div.on{background:#10140c}
+.grid div.cb{box-shadow:inset -2px 0 #e8bf63}
+.grid div.rb{box-shadow:inset 0 -2px #e8bf63}
+.grid div.cb.rb{box-shadow:inset -2px -2px #e8bf63}
+code{background:#1d3b47;padding:1px 4px;border-radius:4px}
+table.h{border-collapse:collapse;width:100%}
+table.h td{border-bottom:1px solid #234;padding:4px 6px;vertical-align:top}
+#status{font-size:.85rem}
+</style>
+</head>
+<body>
+<header>
+<h1>VSCP T-Display S3 template editor</h1>
+<span id="conn">Node <input id="c-url" placeholder="http://192.168.1.50"> <input id="c-user" placeholder="user" value="vscp">
+<input id="c-pw" type="password" placeholder="password"></span>
+<button id="b-load" title="Read the layout and the display size from the node (the editor's changes are replaced)">Load from node</button>
+<button id="b-save" class="g" title="Send the layout to the node; it is saved there and used at once">Save to node</button>
+<button id="b-open" title="Open a layout JSON file from this computer">Open file</button>
+<button id="b-dl" title="Save the layout as a JSON file (lcd-layout.json) on this computer">Download</button>
+<button id="b-def" class="y" title="Load the node's built in layout into the editor (not saved until Save to node)">Built in layout</button>
+<span class="sp"></span>
+<span id="status"></span>
+<a id="b-back" href="/display" title="The display page of the node: live view and control" style="color:#8fdde3">Display &raquo;</a>
+<input id="file" type="file" accept=".json,application/json" style="display:none">
+</header>
+<main>
+<section>
+<div class="tabs" id="tabs"></div>
+<div class="panel" id="panel"></div>
+</section>
+<section class="prev">
+<div class="panel">
+<div class="row">
+<label>Preview<select id="p-what" class="w4"></select></label>
+<label class="ck"><input id="p-run" type="checkbox" checked>Run</label>
+<button id="p-restart" class="s" title="Start the preview from the beginning (scrolling, animations, screen times)">Restart</button>
+</div>
+<div class="lcdbox"><canvas id="lcd" width="320" height="170" style="width:640px;max-width:100%;aspect-ratio:320/170;border-radius:4px"></canvas></div>
+<div class="info" id="p-info"></div>
+<div class="row">
+<label>Columns<input id="d-cols" type="number" min="8" max="40" class="w1"></label>
+<label>Rows<input id="d-rows" type="number" min="1" max="8" class="w1"></label>
+<label title="Dark: text in the colour on black. LCD: dark text on the colour">Theme<select id="d-theme" class="w2"><option value="dark">Dark</option><option value="lcd">LCD</option></select></label>
+<label title="The colour of screens that have none of their own">Colour<input id="d-color" type="color" value="#ffffff"></label>
+</div>
+<div class="info">The preview uses the <b>sample</b> values of the variables (Variables tab) and the time of this
+computer. With a node connected the size and theme come from its display settings.</div>
+</div>
+</section>
+</main>
+<script>
+'use strict';
+// ===========================================================================
+//                Template engine (the same rules as display.c)
+// ===========================================================================
+
+// Unit symbols of CLASS1.MEASUREMENT types: [type, unit, symbol]
+// UNITS-BEGIN (tools/gen_units.py --js)
+const UNITS = [[2,0,"m"],[3,0,"kg"],[4,0,"s"],[4,1,"ms"],[5,0,"A"],[6,0,"K"],[6,1,"°C"],[6,2,"°F"],[7,0,"mol"],[8,0,"cd"],[9,0,"Hz"],[9,3,"rpm"],[10,0,"Bq"],[10,1,"Ci"],[10,2,"Rd"],[11,0,"N"],[12,0,"Pa"],[12,1,"bar"],[12,2,"psi"],[12,3,"atm"],[12,4,"torr"],[12,5,"at"],[12,6,"cmH2O"],[13,0,"J"],[13,1,"kWh"],[13,2,"Wh"],[13,3,"eV"],[14,0,"W"],[14,1,"cv"],[14,2,"hp"],[15,0,"C"],[16,0,"V"],[17,0,"F"],[18,0,"Ω"],[19,0,"S"],[20,0,"A/m"],[20,1,"oe"],[21,0,"Wb"],[22,0,"T"],[22,1,"G"],[23,0,"H"],[24,0,"lm"],[25,0,"lx"],[26,0,"Gy"],[27,0,"kat"],[28,0,"m³"],[28,1,"dm³"],[28,2,"cm³"],[28,3,"dl"],[28,4,"cl"],[29,0,"W/m²"],[30,0,"rad"],[30,1,"°"],[30,2,"arcmin"],[30,3,"arcsec"],[31,0,"long"],[31,1,"lat"],[32,0,"m/s"],[32,1,"km/h"],[32,2,"mph"],[32,3,"kt"],[33,0,"m/s²"],[34,0,"N/m"],[35,0,"%"],[36,0,"m³/s"],[36,1,"dm³/s"],[37,0,"K/W"],[38,0,"dpt"],[39,0,"Pa s"],[39,1,"Pl"],[39,2,"P"],[40,0,"Pa·s/m"],[41,0,"Pa·s/m³"],[42,0,"1/F"],[43,0,"tb"],[44,0,"cd/m²"],[45,0,"mol/m³"],[45,1,"mol/L"],[45,2,"ppm"],[45,3,"%"],[46,0,"kg/m³"],[49,0,"K"],[49,1,"°C"],[49,2,"°F"],[50,0,"relative"],[51,0,"m"],[51,1,"ft"],[51,2,"in"],[52,0,"m²"],[52,1,"a"],[52,2,"ha"],[52,3,"km²"],[53,0,"W/sr"],[54,0,"W⋅sr^−1⋅m^−2"],[55,0,"W/m²"],[56,0,"W·sr⁻¹·m⁻²·nm⁻¹"],[56,1,"W·sr⁻¹·m⁻²·m⁻¹"],[56,2,"W·sr⁻¹·m⁻²·Hz⁻¹"],[57,0,"W·m⁻²·nm⁻¹"],[57,1,"W·m⁻²·m⁻¹"],[57,2,"W·m⁻²·Hz⁻¹"],[58,0,"Pa"],[59,0,"Pa"],[60,0,"dB"],[61,0,"Sv"],[61,1,"rem"],[62,0,"C/kg"],[62,1,"R"],[63,0,"PF"],[64,0,"VAr"],[64,1,"kVAr"],[64,2,"MVAr"],[65,0,"kVArh"],[65,1,"MVArh"],[65,2,"VArh"]];
+// UNITS-END
+
+const A00 = {0xA5:0x5C,0x2192:0x7E,0x2190:0x7F,0x3002:0xA1,0xB7:0xA5,0x30FB:0xA5,0xB0:0xDF,0x3B1:0xE0,0xE4:0xE1,
+  0xDF:0xE2,0x3B2:0xE2,0x3B5:0xE3,0xB5:0xE4,0x3BC:0xE4,0x3C3:0xE5,0x3C1:0xE6,0x221A:0xE8,0xA2:0xEC,0xF1:0xEE,0xF6:0xEF,
+  0x3B8:0xF2,0x221E:0xF3,0x3A9:0xF4,0x2126:0xF4,0xFC:0xF5,0x3A3:0xF6,0x3C0:0xF7,0xF7:0xFD,0x2588:0xFF};
+const A00R = {};
+for (const [cp, code] of Object.entries(A00)) if (!(code in A00R)) A00R[code] = +cp;
+
+const BUILTIN = {
+  0x5C:[0,16,8,4,2,1,0,0], 0x7E:[0,0,8,21,2,0,0,0], 0xE5:[4,10,4,14,1,15,17,15], 0xC5:[14,10,14,17,17,31,17,17],
+  0xE4:[10,0,14,1,15,17,15,0], 0xC4:[10,0,14,17,17,31,17,17], 0xF6:[10,0,14,17,17,17,14,0],
+  0xD6:[10,0,14,17,17,17,17,14], 0xDC:[10,0,17,17,17,17,17,14], 0xE6:[0,0,26,5,15,20,15,0],
+  0xC6:[15,20,20,31,20,20,23,0], 0xF8:[0,1,14,19,21,25,14,16], 0xD8:[14,19,19,21,25,25,14,0],
+  0xE9:[2,4,14,17,31,16,14,0], 0xE8:[8,4,14,17,31,16,14,0], 0x20AC:[7,8,30,8,30,8,7,0], 0xB0:[12,18,18,12,0,0,0,0],
+  0x2191:[4,14,21,4,4,4,4,0], 0x2193:[4,4,4,4,21,14,4,0]};
+const BIG = {top:[31,31,0,0,0,0,0,0], bot:[0,0,0,0,0,0,31,31], both:[31,31,0,0,0,0,31,31], dot:[0,0,14,14,14,0,0,0]};
+const SEG = {'0':0x3F,'1':0x06,'2':0x5B,'3':0x4F,'4':0x66,'5':0x6D,'6':0x7D,'7':0x07,'8':0x7F,'9':0x6F,'-':0x40,' ':0};
+const PUA = 0xE000, GLYPH_BASE = 8;
+const RESERVED = ['time','date','datetime','ip','guid','name','rssi','ssid','uptime','heap','battery','version','zone','subzone',
+  'screen','screens','alarms','param','event','alarm','img','glyph','icon'];
+const KINDS = ['auto','measurement','uint8','int8','uint16','int16','uint32','int32','float','double','text','count',
+  'bit','type'];
+
+// CHARSET_TFT (charmap.c): ASCII, these symbols at 0x7F-0x9F, Latin-1
+const TFT_EXTRA = [0x2588,0x20AC,0x2030,0x2022,0x2026,0x2190,0x2191,0x2192,0x2193,0x2194,0x2195,0x2264,0x2265,0x2260,
+  0x2248,0x221E,0x221A,0x03A9,0x03C0,0x0394,0x2211,0x2122,0x25B2,0x25BC,0x25C0,0x25B6,0x2591,0x2592,0x2593,0x25CF,
+  0x25CB,0x2605,0x2665];
+// The TFT's fonts (font_data.c): [size, cell width, cell height, ascent]
+const FONTS = [[11,7,14,11],[13,8,17,13],[15,9,18,14],[17,10,21,16],[20,12,24,19],[24,14,29,23],[28,17,33,26],
+  [33,20,39,31],[39,23,47,37],[46,28,54,43],[54,33,64,51],[64,39,76,60]];
+
+function toCode(cs, cp) {
+  if (cp < 0x20) return 0x20;
+  if (cs === 'TFT') {
+    if (cp < 0x7F || (cp >= 0xA0 && cp < 0x100)) return cp;
+    const i = TFT_EXTRA.indexOf(cp === 0x2126 ? 0x3A9 : cp);
+    return i < 0 ? -1 : 0x7F + i;
+  }
+  if (cs === 'raw') return cp < 0x100 ? cp : -1;
+  if (cs === 'A02') return (cp < 0x80 || (cp >= 0xA0 && cp < 0x100)) ? cp : (cp === 0x2588 ? 0xFF : -1);
+  if (cp < 0x7E && cp !== 0x5C) return cp;
+  if (cp >= 0xFF61 && cp <= 0xFF9F) return cp - 0xFF61 + 0xA1;
+  return cp in A00 ? A00[cp] : -1;
+}
+
+function fromCode(cs, code) {
+  if (code < 0x20) return 0x20;
+  if (cs === 'TFT') return code >= 0x7F && code < 0xA0 ? TFT_EXTRA[code - 0x7F] : code;
+  if (cs !== 'A00') return code;
+  if (code < 0x7E && code !== 0x5C) return code;
+  if (code >= 0xA1 && code <= 0xDF && code !== 0xA5) return 0xFF61 + code - 0xA1;
+  return code in A00R ? A00R[code] : 0x25A1;
+}
+
+function unitSymbol(type, unit) {
+  const u = UNITS.find(x => x[0] === type && x[1] === unit);
+  return u ? u[2] : '';
+}
+
+// printf with one number conversion (as fmt_number in display.c), null if not allowed
+function fmtNumber(fmt, v) {
+  const m = /^((?:[^%]|%%)*)%([-+ 0#]*)(\d{0,2})(?:\.(\d{0,2}))?([diuxXoeEfFgG])((?:[^%]|%%)*)$/.exec(fmt);
+  if (!m) return null;
+  const [, pre, flags, width, prec, conv, post] = m;
+  let s, neg = false;
+  const p = prec === undefined ? 6 : (prec === '' ? 0 : +prec);
+  if ('diu'.includes(conv)) {
+    let n = Math.round(v); neg = n < 0; s = String(Math.abs(n));
+  } else if ('xXo'.includes(conv)) {
+    let n = Math.round(v); if (n < 0) n = n >>> 0;
+    s = n.toString(conv === 'o' ? 8 : 16); if (conv === 'X') s = s.toUpperCase();
+  } else {
+    neg = v < 0 || Object.is(v, -0); const a = Math.abs(v);
+    if ('fF'.includes(conv)) s = a.toFixed(p);
+    else if ('eE'.includes(conv)) s = cExp(a.toExponential(p));
+    else {
+      const P = p === 0 ? 1 : p;
+      const e = a === 0 ? 0 : Math.floor(Math.log10(a));
+      if (e < -4 || e >= P) s = cExp(a.toExponential(P - 1));
+      else s = a.toFixed(Math.max(0, P - 1 - e));
+      if (!flags.includes('#') && s.includes('.')) s = s.replace(/(\.\d*?)0+(e|$)/, '$1$2').replace(/\.(e|$)/, '$1');
+    }
+    if (conv === 'E' || conv === 'G') s = s.toUpperCase();
+  }
+  const sign = neg ? '-' : (flags.includes('+') ? '+' : (flags.includes(' ') ? ' ' : ''));
+  let body = sign + s;
+  const w = +width || 0;
+  if (body.length < w) {
+    if (flags.includes('-')) body = body.padEnd(w);
+    else if (flags.includes('0')) body = sign + s.padStart(w - sign.length, '0');
+    else body = body.padStart(w);
+  }
+  return pre.replace(/%%/g, '%') + body + post.replace(/%%/g, '%');
+}
+function cExp(s) { return s.replace(/e([+-])(\d)$/, 'e$10$2'); }
+
+function fmtString(fmt, str) {
+  const m = /^([^%]*)%(-?)(\d{0,2})(?:\.(\d{1,2}))?s([^%]*)$/.exec(fmt || '');
+  if (!m) return str;
+  let s = m[4] !== undefined ? str.slice(0, +m[4]) : str;
+  const w = +m[3] || 0;
+  if (s.length < w) s = m[2] ? s.padEnd(w) : s.padStart(w);
+  return m[1] + s + m[5];
+}
+
+function putNum(fmt, def, v) {
+  return (fmt && fmtNumber(fmt, v)) ?? (def && fmtNumber(def, v)) ?? String(+v.toPrecision(6));
+}
+
+const DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November',
+  'December'];
+function strftime(fmt, d) {
+  const p2 = n => String(n).padStart(2, '0');
+  return fmt.replace(/%([a-zA-Z%])/g, (_, c) => {
+    switch (c) {
+      case 'H': return p2(d.getHours());
+      case 'I': return p2(d.getHours() % 12 || 12);
+      case 'M': return p2(d.getMinutes());
+      case 'S': return p2(d.getSeconds());
+      case 'p': return d.getHours() < 12 ? 'AM' : 'PM';
+      case 'Y': return d.getFullYear();
+      case 'y': return p2(d.getFullYear() % 100);
+      case 'm': return p2(d.getMonth() + 1);
+      case 'd': return p2(d.getDate());
+      case 'e': return String(d.getDate()).padStart(2);
+      case 'a': return DAYS[d.getDay()].slice(0, 3);
+      case 'A': return DAYS[d.getDay()];
+      case 'b': case 'h': return MONTHS[d.getMonth()].slice(0, 3);
+      case 'B': return MONTHS[d.getMonth()];
+      case 'j': return String(Math.floor((d - new Date(d.getFullYear(), 0, 1)) / 864e5) + 1).padStart(3, '0');
+      case 'u': return d.getDay() || 7;
+      case 'w': return d.getDay();
+      case 'D': return p2(d.getMonth() + 1) + '/' + p2(d.getDate()) + '/' + p2(d.getFullYear() % 100);
+      case 'F': return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+      case 'T': return p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
+      case 'R': return p2(d.getHours()) + ':' + p2(d.getMinutes());
+      case '%': return '%';
+      default: return '';
+    }
+  });
+}
+
+// Sample state of a variable for the preview
+function sampleVar(v) {
+  const s = v.sample === undefined ? '' : String(v.sample);
+  const kind = v.value || 'auto';
+  const isMeas = kind === 'measurement' || (kind === 'auto' && [10, 15, 65, 70, 60, 85, 1040, 1060].includes(v.class));
+  const num = parseFloat(s);
+  return {valid: s !== '', value: isNaN(num) ? 0 : num, text: (kind === 'text' || isNaN(num)) ? s : '', meas: isMeas,
+          unit: v.sampleUnit || 0, count: s !== '' ? 1 : 0};
+}
+
+function formatVar(v, fmt, st) {
+  if (!st.valid) return v.staleText || layout.settings?.staleText || '--';
+  if (Array.isArray(v.map)) {
+    const e = v.map.find(m => Math.abs(m[0] - st.value) < 1e-9);
+    if (e) return fmtString(fmt, String(e[1]));
+  }
+  if (st.text && (v.value === 'text' || !fmt)) return fmtString(fmt, st.text);
+  let def = v.format;
+  if (!def) {
+    const real = st.meas || ['float', 'double', 'measurement'].includes(v.value) ||
+      (v.scale !== undefined && v.scale !== 1) || (v.add !== undefined && Math.floor(v.add) !== v.add);
+    def = real ? '%.1f' : '%d';
+  }
+  return putNum(fmt, def, st.value);
+}
+
+function expandMarker(key, fmt, env) {
+  if (/^(img|glyph|icon):/.test(key)) {
+    const i = env.images.findIndex(im => im.name === key.slice(key.indexOf(':') + 1));
+    if (i < 0) return '';
+    let s = '';
+    for (let cx = 0; cx < env.images[i].w; cx++) s += String.fromCodePoint(PUA + (i << 4) + cx);
+    return s;
+  }
+  const dot = key.indexOf('.');
+  const name = dot < 0 ? key : key.slice(0, dot);
+  const field = dot < 0 ? '' : key.slice(dot + 1);
+  const now = env.now;
+  const ev = env.event;
+
+  function evField(e, f) {
+    const di = /^data\[(\d+)\]$/.exec(f);
+    if (di) return +di[1] < e.data.length ? putNum(fmt, '%d', e.data[+di[1]]) : '';
+    switch (f) {
+      case 'class': case 'type': case 'index': case 'zone': case 'subzone': return putNum(fmt, '%d', e[f]);
+      case 'size': return putNum(fmt, '%d', e.data.length);
+      case 'guid': return fmtString(fmt, e.guid);
+      case 'nickname': return putNum(fmt, '%d', parseInt(e.guid.slice(-2), 16));
+      case 'time': return strftime(fmt || '%H:%M:%S', now);
+      case 'age': return putNum(fmt, '%d', 0);
+    }
+    return null;
+  }
+
+  if (name === 'event' || name === 'alarm') {
+    if (!env.alarm) return '';
+    if (name === 'alarm' && (!field || field === 'name')) return fmtString(fmt, env.alarm.name || '');
+    if (field === 'count') return putNum(fmt, '%d', 1);
+    if (field === 'value' || !field) return ev.meas ? putNum(fmt, '%.1f', ev.value) : '';
+    if (field === 'unit') return ev.meas ? unitSymbol(ev.type, ev.unit) : '';
+    return evField(ev, field) ?? '';
+  }
+  if (name === 'param') return '';
+
+  const v = env.vars.find(x => x.name === name);
+  if (v) {
+    const st = sampleVar(v);
+    switch (field) {
+      case '': case 'value': return formatVar(v, fmt, st);
+      case 'raw': return putNum(fmt, '%g', st.value);
+      case 'unit': return fmtString(fmt, v.unit || (st.meas ? unitSymbol(v.type, st.unit) : ''));
+      case 'min': case 'max': return putNum(fmt, v.format || '%.1f', st.value);
+      case 'count': return putNum(fmt, '%d', st.count);
+      case 'age': return st.count ? putNum(fmt, '%d', 0) : (layout.settings?.staleText || '--');
+      case 'text': return fmtString(fmt, st.text);
+      case 'name': return fmtString(fmt, v.name);
+      case 'valid': return putNum(fmt, '%d', st.valid ? 1 : 0);
+    }
+    if (!st.count) return '';
+    const e = {class: v.class ?? 0, type: v.type ?? 0, index: v.index ?? 0, zone: v.zone ?? 0, subzone: v.subzone ?? 0,
+               guid: v.guid || 'FF:FF:FF:FF:FF:FF:FF:FE:00:00:00:00:00:00:00:01', data: [0, 0, 0]};
+    return evField(e, field) ?? '';
+  }
+
+  switch (name) {
+    case 'time': return strftime(fmt || '%H:%M:%S', now);
+    case 'date': return strftime(fmt || '%Y-%m-%d', now);
+    case 'datetime': return strftime(fmt || '%Y-%m-%d %H:%M', now);
+    case 'ip': return fmtString(fmt, env.ip);
+    case 'guid': return fmtString(fmt, 'FF:FF:FF:FF:FF:FF:FF:FE:CC:50:E3:80:23:B8:00:00');
+    case 'name': return fmtString(fmt, env.nodeName);
+    case 'rssi': return putNum(fmt, '%d', -61);
+    case 'ssid': return fmtString(fmt, 'MyWiFi');
+    case 'uptime': return fmt ? putNum(fmt, '%d', 93784) : '1d 02:03';
+    case 'heap': return putNum(fmt, '%d', 118);
+    case 'battery': return putNum(fmt, '%.2f', 3.92);
+    case 'version': return fmtString(fmt, '0.0.1');
+    case 'zone': case 'subzone': return putNum(fmt, '%d', 0);
+    case 'screen': return field === 'name' ? fmtString(fmt, env.screenName || '') : putNum(fmt, '%d', env.screenNo);
+    case 'screens': return putNum(fmt, '%d', env.screens);
+    case 'alarms': return putNum(fmt, '%d', env.alarm ? 1 : 0);
+  }
+  return '?' + key;
+}
+
+function expand(tpl, env) {
+  return String(tpl || '').replace(/\{\{(.*?)\}\}/g, (_, m) => {
+    let key = m.trimStart();
+    let fmt = null;
+    const bar = key.indexOf('|');
+    if (bar >= 0) { fmt = key.slice(bar + 1); key = key.slice(0, bar); }
+    return expandMarker(key.trimEnd(), fmt, env);
+  });
+}
+
+function imageCell(im, frame, cx, cy) {
+  const rows = (Array.isArray(im.frames) ? im.frames[frame] : im.bits) || [];
+  const out = [];
+  for (let r = 0; r < 8; r++) {
+    const line = rows[cy * 8 + r] || '';
+    let b = 0;
+    for (let x = 0; x < 5; x++) if ('#1Xx'.includes(line[cx * 5 + x] || '.')) b |= 1 << (4 - x);
+    out.push(b);
+  }
+  return out;
+}
+function imageFrame(im, t) {
+  const n = Array.isArray(im.frames) ? im.frames.length : 1;
+  const iv = im.interval ?? 500;
+  return n < 2 || !iv ? 0 : Math.floor(t / iv) % n;
+}
+
+// Render a screen or an alarm into cells and glyphs (as render_frame in display.c)
+function renderFrame(target, hw, t, env) {
+  const cols = hw.cols, rows = hw.rows;
+  const cells = new Array(cols * rows).fill(0x20);
+  const glyphs = [];
+  let overflow = false;
+  const set = layout.settings || {};
+  const speed = set.scrollSpeed || 300, delay = set.scrollDelay ?? 1500, gap = set.scrollGap ?? 4;
+
+  function glyph(rowsv) {
+    const k = rowsv.join(',');
+    let i = glyphs.findIndex(g => g.join(',') === k);
+    if (i >= 0) return GLYPH_BASE + i;
+    if (glyphs.length >= 8) { overflow = true; return 0x3F; }
+    glyphs.push(rowsv);
+    return GLYPH_BASE + glyphs.length - 1;
+  }
+  function code(cp) {
+    if (cp >= PUA && cp < PUA + (16 << 4)) {
+      const i = (cp - PUA) >> 4, cx = (cp - PUA) & 15, im = env.images[i];
+      return im && cx < im.w ? glyph(imageCell(im, imageFrame(im, t), cx, 0)) : 0x20;
+    }
+    const own = env.images.find(im => im.char && im.char.codePointAt(0) === cp);
+    if (own) return glyph(imageCell(own, imageFrame(own, t), 0, 0));
+    const c = toCode(hw.charset, cp);
+    if (c >= 0) return c;
+    if (BUILTIN[cp]) return glyph(BUILTIN[cp]);
+    return 0x3F;
+  }
+  function put(r, c, v) { if (r >= 0 && r < rows && c >= 0 && c < cols) cells[r * cols + c] = v; }
+  function row(r, text, align, scroll) {
+    const cps = Array.from(text).map(ch => ch.codePointAt(0)).slice(0, 128);
+    const n = cps.length;
+    if (n > cols && scroll !== 'off') scroll = 'always';
+    if (scroll === 'always' && n > 0) {
+      const period = n + gap, run = t - delay;
+      const off = run > 0 ? Math.floor(run / speed) % period : 0;
+      for (let c = 0; c < cols; c++) { const i = (off + c) % period; put(r, c, i < n ? code(cps[i]) : 0x20); }
+      return;
+    }
+    let start = 0;
+    if (n < cols) start = align === 'center' ? Math.floor((cols - n) / 2) : align === 'right' ? cols - n : 0;
+    for (let i = 0; i < n && start + i < cols; i++) put(r, start + i, code(cps[i]));
+  }
+  function big(r, text, align) {
+    const top = glyph(BIG.top), bot = glyph(BIG.bot), both = glyph(BIG.both), dot = glyph(BIG.dot);
+    const fb = toCode(hw.charset, 0x2588), full = fb < 0 ? 0xFF : fb;
+    const cps = Array.from(text);
+    let width = 0;
+    cps.forEach((ch, i) => {
+      width += ch in SEG ? 3 : 1;
+      if (i < cps.length - 1 && ch in SEG && cps[i + 1] in SEG) width++;
+    });
+    let x = width < cols ? (align === 'center' ? Math.floor((cols - width) / 2) : align === 'right' ? cols - width : 0) : 0;
+    cps.forEach((ch, i) => {
+      if (x >= cols) return;
+      if (ch in SEG) {
+        const s = SEG[ch], a = s & 1, b = s & 2, c = s & 4, d = s & 8, e = s & 16, f = s & 32, g = s & 64;
+        const ub = a && g ? both : a ? top : g ? bot : 0x20, lb = d ? bot : 0x20;
+        put(r, x, f ? full : ub); put(r, x + 1, ub); put(r, x + 2, b ? full : ub);
+        put(r + 1, x, e ? full : lb); put(r + 1, x + 1, lb); put(r + 1, x + 2, c ? full : lb);
+        x += 3;
+        if (i < cps.length - 1 && cps[i + 1] in SEG) x++;
+      } else if (ch === ':') { put(r, x, dot); put(r + 1, x, dot); x++; }
+      else if (ch === '.' || ch === ',') { put(r + 1, x, dot); x++; }
+      else { put(r, x, code(ch.codePointAt(0))); x++; }
+    });
+  }
+  const lines = (target.lines || []).map(l => typeof l === 'string' ? {text: l} : l);
+  let r = 0, li = 0;
+  if (target.font === 'big' && rows >= 2 && lines.length) {
+    big(0, expand(lines[0].text, env), lines[0].align || 'left');
+    r = 2; li = 1;
+  }
+  for (; r < rows && li < lines.length; r++, li++) {
+    row(r, expand(lines[li].text, env), lines[li].align || 'left', lines[li].scroll || 'auto');
+  }
+  for (const ov of target.images || []) {
+    const im = env.images.find(i => i.name === ov.name);
+    if (!im) continue;
+    const fr = imageFrame(im, t);
+    for (let cy = 0; cy < (im.h || 1); cy++)
+      for (let cx = 0; cx < (im.w || 1); cx++)
+        if ((ov.y || 0) + cy < rows && (ov.x || 0) + cx < cols) put((ov.y || 0) + cy, (ov.x || 0) + cx, glyph(imageCell(im, fr, cx, cy)));
+  }
+  return {cells, glyphs, overflow};
+}
+
+// ===========================================================================
+//                                 Drawing
+// ===========================================================================
+
+// Draw as the TFT does (lcd.c): 320 x 170 pixels in cells, the largest font
+// that fits, user glyphs as 5 x 8 dots over the cell
+function drawLcd(canvas, hw, frame, color, lit, on) {
+  const ctx = canvas.getContext('2d');
+  const W = 320, H = 170;
+  canvas.width = W;
+  canvas.height = H;
+  const cw = Math.floor(W / hw.cols), ch = Math.floor(H / hw.rows);
+  const x0 = Math.floor((W - cw * hw.cols) / 2), y0 = Math.floor((H - ch * hw.rows) / 2);
+  let f = FONTS[0];
+  for (const x of FONTS) if (x[1] <= cw && x[2] <= ch && (!hw.maxFont || x[0] <= hw.maxFont)) f = x;
+  const [size, adv, fh, asc] = f;
+  const fx = Math.floor((cw - adv) / 2), fy = Math.floor((ch - fh) / 2);
+  const n = parseInt((color || '#ffffff').slice(1), 16);
+  let rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const max = Math.max(...rgb);
+  const bright = lit && max ? 0.35 + 0.65 * (max / 255) * (max / 255) : 0.06;
+  if (max) rgb = rgb.map(v => v * 255 / max);
+  const css = (c, k) => 'rgb(' + c.map(v => Math.round(v * k * bright)).join(',') + ')';
+  const lcd = hw.theme === 'lcd';
+  ctx.fillStyle = lcd ? css(rgb, 1) : css([0, 0, 0], 1);
+  ctx.fillRect(0, 0, W, H);
+  if (!on) return;
+  ctx.fillStyle = lcd ? css(rgb, 1 / 8) : css(rgb, 1);
+  ctx.font = 'bold ' + size + 'px "DejaVu Sans Mono", Menlo, Consolas, monospace';
+  ctx.textAlign = 'center';
+  const gap = hw.dots !== false && cw >= 15 && ch >= 24;
+  for (let r = 0; r < hw.rows; r++) for (let c = 0; c < hw.cols; c++) {
+    const x = x0 + c * cw, y = y0 + r * ch, code = frame.cells[r * hw.cols + c];
+    if ((code >= GLYPH_BASE && code < GLYPH_BASE + 8) || code === 0x7F) {
+      const g = code === 0x7F ? [31, 31, 31, 31, 31, 31, 31, 31] : frame.glyphs[code - GLYPH_BASE] || [];
+      for (let py = 0; py < 8; py++) for (let px = 0; px < 5; px++) {
+        if (!((g[py] >> (4 - px)) & 1)) continue;
+        const ax = Math.ceil(px * cw / 5), bx = Math.ceil((px + 1) * cw / 5);
+        const ay = Math.ceil(py * ch / 8), by = Math.ceil((py + 1) * ch / 8);
+        ctx.fillRect(x + ax, y + ay, bx - ax - (gap ? 1 : 0), by - ay - (gap ? 1 : 0));
+      }
+    } else if (code > 0x20) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, y, cw, ch);
+      ctx.clip();
+      ctx.fillText(String.fromCodePoint(fromCode(hw.charset, code)), x + fx + adv / 2, y + fy + asc);
+      ctx.restore();
+    }
+  }
+}
+
+// ===========================================================================
+//                                  Editor
+// ===========================================================================
+
+let layout = {};
+let tab = 'screens';
+let sel = {screens: 0, alarms: 0, vars: 0, images: 0};
+let previewStart = performance.now();
+const hw = {cols: 20, rows: 6, charset: 'TFT', theme: 'dark', dots: true, maxFont: 0};
+let nodeName = 'VSCP T-Display S3', nodeIp = '192.168.1.50';
+const $ = id => document.getElementById(id);
+const local = !location.protocol.startsWith('http');
+
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'class') e.className = v;
+    else if (v !== undefined && v !== null && v !== false) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k !== null && k !== undefined) e.append(k.nodeType ? k : String(k));
+  return e;
+}
+
+// An input bound to obj[key]. type: text, num, int (empty = -1 / delete), check, select
+function field(label, obj, key, type = 'text', opts = {}) {
+  let input;
+  const cls = opts.w || (type === 'text' ? 'w3' : 'w1');
+  if (type === 'check') {
+    input = el('input', {type: 'checkbox'});
+    input.checked = obj[key] ?? opts.def ?? false;
+    input.onchange = () => { obj[key] = input.checked; changed(opts.redraw); };
+    return el('label', {class: 'ck'}, input, label);
+  }
+  if (type === 'select') {
+    input = el('select', {class: cls}, opts.options.map(o => el('option', {value: o}, o)));
+    input.value = obj[key] ?? opts.def ?? opts.options[0];
+    input.onchange = () => { obj[key] = input.value; changed(opts.redraw); };
+  } else {
+    input = el('input', {class: cls, type: type === 'text' || type === 'color' ? type : 'number',
+                         placeholder: opts.ph, step: type === 'num' ? 'any' : undefined});
+    if (type === 'color') input.value = obj[key] || '#ffffff';
+    else input.value = obj[key] ?? '';
+    input.oninput = () => {
+      const s = input.value;
+      if (type === 'text' || type === 'color') obj[key] = s;
+      else if (s === '') delete obj[key];
+      else obj[key] = type === 'int' ? parseInt(s, 10) : parseFloat(s);
+      changed(opts.redraw);
+    };
+  }
+  return el('label', {title: opts.tip}, label, input);
+}
+
+function changed(redraw) {
+  status('Not saved', 'warn');
+  fillPreviewList();
+  if (redraw) render();
+}
+
+function status(text, cls) {
+  $('status').textContent = text;
+  $('status').className = cls || '';
+}
+
+function move(arr, i, d) {
+  const j = i + d;
+  if (j < 0 || j >= arr.length) return;
+  [arr[i], arr[j]] = [arr[j], arr[i]];
+}
+
+function listHeader(arr, i, kind, title) {
+  return el('h3', {onclick: () => { sel[kind] = i; render(); }},
+    el('span', {class: 'nm'}, title),
+    el('button', {class: 's', title: 'Move up (earlier in the list)', onclick: e => { e.stopPropagation(); move(arr, i, -1); changed(true); }}, '▲'),
+    el('button', {class: 's', title: 'Move down (later in the list)', onclick: e => { e.stopPropagation(); move(arr, i, 1); changed(true); }}, '▼'),
+    el('button', {class: 's', title: 'Make a copy of ' + title + ' after it', onclick: e => { e.stopPropagation(); arr.splice(i + 1, 0, structuredClone(arr[i]));
+      arr[i + 1].name = (arr[i].name || 'x') + '2'; changed(true); }}, 'Copy'),
+    el('button', {class: 's r', title: 'Remove ' + title, onclick: e => { e.stopPropagation(); if (confirm('Remove ' + title + '?')) {
+      arr.splice(i, 1); changed(true); } }}, '✕'));
+}
+
+function linesEditor(obj) {
+  obj.lines = (obj.lines || []).map(l => typeof l === 'string' ? {text: l} : l);
+  const box = el('div');
+  obj.lines.forEach((l, i) => {
+    const t = el('input', {class: 't', value: l.text || '', placeholder: 'Row ' + (i + 1) + ' template'});
+    t.oninput = () => { l.text = t.value; changed(); };
+    const al = el('select', {}, ['left', 'center', 'right'].map(o => el('option', {}, o)));
+    al.value = l.align || 'left';
+    al.onchange = () => { l.align = al.value; changed(); };
+    const sc = el('select', {title: 'Scroll: auto = when longer than the row'}, ['auto', 'always', 'off'].map(o => el('option', {}, o)));
+    sc.value = l.scroll || 'auto';
+    sc.onchange = () => { l.scroll = sc.value; changed(); };
+    box.append(el('div', {class: 'line'}, (i + 1) + '', t, al, sc,
+      el('button', {class: 's r', title: 'Remove row ' + (i + 1), onclick: () => { obj.lines.splice(i, 1); changed(true); }}, '✕')));
+  });
+  if (obj.lines.length < 8) box.append(el('button', {class: 's', title: 'Add a row of text (at most eight)', onclick: () => { obj.lines.push({text: ''}); changed(true); }}, '+ Row'));
+  return box;
+}
+
+function filterFields(o) {
+  return el('div', {class: 'row'},
+    field('Class', o, 'class', 'int', {ph: 'any', tip: 'VSCP class, empty = any'}),
+    field('Type', o, 'type', 'int', {ph: 'any'}),
+    field('Index', o, 'index', 'int', {ph: 'any', tip: 'Sensor index (measurements) or data byte 0'}),
+    field('Zone', o, 'zone', 'int', {ph: 'any'}),
+    field('Subzone', o, 'subzone', 'int', {ph: 'any'}),
+    field('GUID', o, 'guid', 'text', {w: 'w4', ph: 'any node'}));
+}
+
+const TABS = {
+  screens() {
+    const arr = layout.screens = layout.screens || [];
+    const p = el('div');
+    arr.forEach((s, i) => {
+      const item = el('div', {class: 'item' + (sel.screens === i ? ' sel' : '')},
+        listHeader(arr, i, 'screens', (i + 1) + '. ' + (s.name || '(no name)') + (s.enabled === false ? ' (off)' : '')));
+      if (sel.screens === i) {
+        s.images = s.images || [];
+        item.append(
+          el('div', {class: 'row'}, field('Name', s, 'name', 'text', {redraw: false}),
+            field('Seconds', s, 'duration', 'int', {ph: '5'}),
+            field('Font', s, 'font', 'select', {options: ['normal', 'big'], tip: 'big: the first row is two rows high digits'}),
+            field('Backlight', s, 'color', 'color'),
+            el('button', {class: 's', title: 'No backlight colour for this screen: use the display\'s own', onclick: () => { delete s.color; changed(true); }}, 'No colour'),
+            field('On', s, 'enabled', 'check', {def: true}),
+            field('Only with data', s, 'requireData', 'check')),
+          linesEditor(s),
+          el('div', {class: 'info'}, 'Images on the screen (column x, row y, from 0):'),
+          s.images.map((ov, k) => el('div', {class: 'row'},
+            field('Image', ov, 'name', 'select', {options: (layout.images || []).concat(layout.glyphs || []).map(x => x.name)}),
+            field('x', ov, 'x', 'int'), field('y', ov, 'y', 'int'),
+            el('button', {class: 's r', title: 'Remove this image from the screen', onclick: () => { s.images.splice(k, 1); changed(true); }}, '✕'))),
+          s.images.length < 4 ? el('button', {class: 's', title: 'Put an image or glyph on this screen (at most four)', onclick: () => { s.images.push({name: (layout.images || layout.glyphs || [{}])[0]?.name || '', x: 0, y: 0}); changed(true); }}, '+ Image') : null);
+      }
+      p.append(item);
+    });
+    p.append(el('button', {class: 'g', title: 'Add a new screen at the end', onclick: () => { arr.push({name: 'Screen' + (arr.length + 1), duration: 5,
+      lines: [{text: '{{name}}'}, {text: '{{time}}'}]}); sel.screens = arr.length - 1; changed(true); }}, '+ Screen'));
+    return p;
+  },
+
+  alarms() {
+    const arr = layout.alarms = layout.alarms || [];
+    const p = el('div', {}, el('p', {class: 'info'}, 'An alarm starts on its event and is shown until the clear event, ' +
+      'the time out, the button or an acknowledge. Markers: {{event.zone}}, {{event.data[3]}}, {{event.value}}, ' +
+      '{{event.time|%H:%M}}, {{alarm.name}}.'));
+    arr.forEach((a, i) => {
+      const item = el('div', {class: 'item' + (sel.alarms === i ? ' sel' : '')}, listHeader(arr, i, 'alarms', a.name || '(no name)'));
+      if (sel.alarms === i) {
+        item.append(
+          el('div', {class: 'row'}, field('Name', a, 'name'), field('Colour', a, 'color', 'color'),
+            field('Blink ms', a, 'blink', 'int', {ph: '500'}),
+            field('Blink', a, 'blinkMode', 'select', {options: ['backlight', 'display', 'both', 'none']}),
+            field('Time out s', a, 'timeout', 'int', {ph: '0 = none'})),
+          el('div', {class: 'info'}, 'Start event'), filterFields(a),
+          el('div', {class: 'row'}, el('span', {class: 'info'}, 'Clear event'),
+            field('Class', a, 'clearClass', 'int', {ph: 'none'}), field('Type', a, 'clearType', 'int', {ph: 'any'})),
+          linesEditor(a));
+      }
+      p.append(item);
+    });
+    p.append(el('button', {class: 'g', title: 'Add a new alarm: a screen shown while an event says so', onclick: () => { arr.push({name: 'Alarm' + (arr.length + 1), class: 1, type: 2,
+      clearClass: 1, clearType: 13, color: '#ff0000', blink: 500, lines: [{text: 'ALARM', align: 'center'},
+      {text: 'Zone {{event.zone}}', align: 'center'}]}); sel.alarms = arr.length - 1; changed(true); }}, '+ Alarm'));
+    return p;
+  },
+
+  vars() {
+    const arr = layout.vars = layout.vars || [];
+    const p = el('div', {}, el('p', {class: 'info'}, 'A variable keeps a value from the events that match it. ' +
+      'Use it as {{name}}, {{name.unit}}, {{name|%.2f}}, {{name.age}}, {{name.max}} ... ' +
+      'Value kinds other than measurement read the event data from the offset (MSB first) and use value * scale + add.'));
+    arr.forEach((v, i) => {
+      const item = el('div', {class: 'item' + (sel.vars === i ? ' sel' : '')},
+        listHeader(arr, i, 'vars', v.name + '  =  ' + expand('{{' + v.name + '}}{{' + v.name + '.unit}}', env(0))));
+      if (sel.vars === i) {
+        const mapText = el('input', {class: 'wf', placeholder: '3=Open; 4=Closed',
+          value: (v.map || []).map(m => m[0] + '=' + m[1]).join('; ')});
+        mapText.oninput = () => {
+          const m = mapText.value.split(';').map(s => s.split('=')).filter(x => x.length === 2 && x[0].trim() !== '')
+            .map(x => [parseFloat(x[0]), x[1].trim()]).filter(x => !isNaN(x[0]));
+          if (m.length) v.map = m; else delete v.map;
+          changed();
+        };
+        item.append(
+          el('div', {class: 'row'}, field('Name', v, 'name', 'text', {w: 'w2'}),
+            field('Value', v, 'value', 'select', {options: KINDS}),
+            field('Offset', v, 'offset', 'int', {ph: '0'}), field('Bit', v, 'bit', 'int', {ph: '0'}),
+            field('Scale', v, 'scale', 'num', {ph: '1'}), field('Add', v, 'add', 'num', {ph: '0'})),
+          filterFields(v),
+          el('div', {class: 'row'}, field('Format', v, 'format', 'text', {w: 'w2', ph: '%.1f'}),
+            field('Unit', v, 'unit', 'text', {w: 'w1', ph: 'auto'}),
+            field('Stale s', v, 'stale', 'int', {ph: 'never', tip: 'Seconds without an event before the value is old'}),
+            field('Stale text', v, 'staleText', 'text', {w: 'w1', ph: '--'})),
+          el('div', {class: 'row'}, el('label', {class: 'wf'}, 'Map values to texts', mapText)),
+          el('div', {class: 'row'}, field('Sample (preview)', v, 'sample', 'text', {w: 'w2'}),
+            field('Sample unit', v, 'sampleUnit', 'int', {ph: '0', tip: 'Measurement unit for the preview, e.g. 1 = °C'})));
+      }
+      p.append(item);
+    });
+    p.append(el('button', {class: 'g', title: 'Add a new variable: a value taken from events', onclick: () => { arr.push({name: 'var' + (arr.length + 1), class: 10, type: 6,
+      value: 'measurement', sample: '0'}); sel.vars = arr.length - 1; changed(true); }}, '+ Variable'));
+    return p;
+  },
+
+  images() {
+    layout.glyphs = layout.glyphs || [];
+    layout.images = layout.images || [];
+    const all = [...layout.glyphs.map((g, i) => ({o: g, arr: layout.glyphs, i, glyph: true})),
+                 ...layout.images.map((g, i) => ({o: g, arr: layout.images, i, glyph: false}))];
+    const p = el('div', {}, el('p', {class: 'info'}, 'The display has 8 user glyphs (5 x 8 pixels). A glyph can replace ' +
+      'a character the ROM does not have (Char). Images are up to 8 cells and can be animated. Use them in a row as ' +
+      '{{img:name}} (one row high) or place them on a screen. Click the pixels.'));
+    all.forEach((g, k) => {
+      const im = g.o;
+      const item = el('div', {class: 'item' + (sel.images === k ? ' sel' : '')},
+        listHeader(g.arr, g.i, 'images', (g.glyph ? 'Glyph ' : 'Image ') + im.name));
+      item.querySelector('h3').onclick = () => { sel.images = k; render(); };
+      if (sel.images === k) {
+        const w = g.glyph ? 1 : (im.w || 1), h = g.glyph ? 1 : (im.h || 1);
+        if (!im.frames && !im.bits) im.bits = Array(h * 8).fill('.'.repeat(w * 5));
+        const frames = im.frames || [im.bits];
+        let cur = Math.min(sel.frame || 0, frames.length - 1);
+        const fix = f => { while (f.length < h * 8) f.push('.'.repeat(w * 5));
+          f.length = h * 8; for (let r = 0; r < f.length; r++) f[r] = f[r].padEnd(w * 5, '.').slice(0, w * 5); };
+        frames.forEach(fix);
+        const grid = el('div', {class: 'grid', style: 'grid-template-columns:repeat(' + w * 5 + ',14px)'});
+        let paint = null;
+        for (let y = 0; y < h * 8; y++) for (let x = 0; x < w * 5; x++) {
+          const on = '#1Xx'.includes(frames[cur][y][x]);
+          const c = el('div', {class: (on ? 'on' : '') + (x % 5 === 4 && x < w * 5 - 1 ? ' cb' : '') + (y % 8 === 7 && y < h * 8 - 1 ? ' rb' : '')});
+          const setPx = v => { const r = frames[cur][y]; frames[cur][y] = r.slice(0, x) + (v ? '#' : '.') + r.slice(x + 1);
+            c.classList.toggle('on', v); };
+          c.onmousedown = e => { e.preventDefault(); paint = !c.classList.contains('on'); setPx(paint); changed(); };
+          c.onmouseenter = () => { if (paint !== null) { setPx(paint); changed(); } };
+          grid.append(c);
+        }
+        document.onmouseup = () => { paint = null; };
+        item.append(el('div', {class: 'row'}, field('Name', im, 'name', 'text', {w: 'w2'}),
+          g.glyph ? field('Char', im, 'char', 'text', {w: 'w1', ph: 'å', tip: 'Character this glyph replaces'}) : null,
+          g.glyph ? null : field('Cells wide', im, 'w', 'int', {redraw: true}),
+          g.glyph ? null : field('Cells high', im, 'h', 'int', {redraw: true}),
+          field('Frame ms', im, 'interval', 'int', {ph: '500'})), grid,
+          el('div', {class: 'row'},
+            el('span', {class: 'info'}, 'Frame ' + (cur + 1) + ' of ' + frames.length),
+            el('button', {class: 's', title: 'Previous frame', onclick: () => { sel.frame = (cur + frames.length - 1) % frames.length; render(); }}, '◀'),
+            el('button', {class: 's', title: 'Next frame', onclick: () => { sel.frame = (cur + 1) % frames.length; render(); }}, '▶'),
+            el('button', {class: 's', title: 'Add a frame after this one, a copy of it (animation)', onclick: () => { im.frames = frames.slice(); im.frames.splice(cur + 1, 0, frames[cur].slice());
+              delete im.bits; sel.frame = cur + 1; changed(true); }}, '+ Frame'),
+            frames.length > 1 ? el('button', {class: 's r', title: 'Remove this frame', onclick: () => { frames.splice(cur, 1);
+              if (frames.length === 1) { im.bits = frames[0]; delete im.frames; } sel.frame = 0; changed(true); }}, '− Frame') : null,
+            el('button', {class: 's', title: 'Turn all pixels of this frame off', onclick: () => { frames[cur] = frames[cur].map(r => r.replace(/./g, '.')); changed(true); }}, 'Clear'),
+            el('button', {class: 's', title: 'Swap on and off pixels of this frame', onclick: () => { frames[cur] = frames[cur].map(r => [...r].map(ch => '#1Xx'.includes(ch) ? '.' : '#').join(''));
+              changed(true); }}, 'Invert')));
+      }
+      p.append(item);
+    });
+    p.append(el('button', {class: 'g', title: 'Add a glyph: one character cell (5x8 pixels), for example a letter the LCD lacks', onclick: () => { layout.glyphs.push({name: 'g' + (layout.glyphs.length + 1),
+      bits: Array(8).fill('.....')}); sel.images = layout.glyphs.length - 1; changed(true); }}, '+ Glyph'), ' ',
+      el('button', {class: 'g', title: 'Add an image of several cells, put on screens or in text with {{img:name}}', onclick: () => { layout.images.push({name: 'img' + (layout.images.length + 1), w: 2, h: 1,
+        bits: Array(8).fill('..........')}); sel.images = layout.glyphs.length + layout.images.length - 1; changed(true); }}, '+ Image'));
+    return p;
+  },
+
+  settings() {
+    const s = layout.settings = layout.settings || {};
+    return el('div', {},
+      el('div', {class: 'row'}, field('Scroll ms per step', s, 'scrollSpeed', 'int', {ph: '300'}),
+        field('Scroll start delay ms', s, 'scrollDelay', 'int', {ph: '1500'}),
+        field('Gap (characters)', s, 'scrollGap', 'int', {ph: '4'}),
+        field('Message seconds', s, 'messageTime', 'int', {ph: '10', tip: 'How long CLASS1.DISPLAY text is shown, 0 = until cleared'}),
+        field('Text for no value', s, 'staleText', 'text', {w: 'w1', ph: '--'})));
+  },
+
+  json() {
+    const ta = el('textarea', {rows: 30, spellcheck: false});
+    ta.value = JSON.stringify(layout, null, 2);
+    return el('div', {}, ta, el('button', {class: 'g', title: 'Use the JSON above as the layout (not saved until Save to node)', onclick: () => {
+      try { layout = JSON.parse(ta.value); changed(true); status('JSON used', 'ok'); }
+      catch (e) { status('JSON: ' + e.message, 'warn'); }
+    }}, 'Use this JSON'));
+  },
+
+  help() {
+    const rows = [
+      ['{{var}}', 'Value of a variable, formatted with its format'],
+      ['{{var|%.2f}}', 'With a printf format: one of d i u x X o e f g, flags, width and precision'],
+      ['{{var.unit}}', 'Unit (from the measurement event, or the Unit of the variable)'],
+      ['{{var.age}} {{var.count}}', 'Seconds since the last event, number of events'],
+      ['{{var.min}} {{var.max}} {{var.raw}}', 'Lowest/highest value since start, unformatted value'],
+      ['{{var.text}} {{var.valid}}', 'Text value, 1 if the value is fresh'],
+      ['{{var.data[2]}} {{var.class}} {{var.type}} {{var.guid}} {{var.zone}} {{var.subzone}} {{var.index}}', 'Parts of the last event'],
+      ['{{time}} {{time|%H:%M}}', 'Local time (strftime format)'],
+      ['{{date}} {{date|%a %d %b}} {{datetime}}', 'Date'],
+      ['{{ip}} {{guid}} {{name}} {{ssid}} {{rssi}}', 'Node IP address, GUID, name, Wi-Fi network and signal'],
+      ['{{uptime}} {{heap}} {{version}}', 'Time since start, free memory kB, firmware version'],
+      ['{{screen}} {{screens}} {{screen.name}} {{alarms}}', 'Screen number, count, name, active alarms'],
+      ['{{param.3}}', 'Display parameter 3 (CLASS1.DISPLAY Set display buffer parameter)'],
+      ['{{img:name}}', 'Image or glyph in the text (one row high)'],
+      ['{{event.zone}} {{event.data[3]}} {{event.value}} {{event.unit}} {{event.time}} {{alarm.name}}', 'In alarms: the event that started it']];
+    return el('div', {}, el('table', {class: 'h'}, rows.map(r => el('tr', {}, el('td', {}, el('code', {}, r[0])), el('td', {}, r[1])))),
+      el('p', {class: 'info'}, 'Characters the ROM does not have are drawn with a user glyph (å Å ä Ä ö Ö Ü æ Æ ø Ø é è € ° \\ ~ ↑ ↓ are built in). ' +
+        'At most eight different glyphs can be on the display at a time; the big font uses four.'));
+  }
+};
+
+const TAB_NAMES = {screens: 'Screens', alarms: 'Alarms', vars: 'Variables', images: 'Glyphs & images',
+                   settings: 'Settings', json: 'JSON', help: 'Markers'};
+const TAB_TIPS = {screens: 'The screens the display shows in turn',
+                  alarms: 'Alarm screens, started and cleared by events',
+                  vars: 'Variables: values taken from events, used in templates as {{name}}',
+                  images: 'User glyphs (characters) and images, also animated',
+                  settings: 'Scrolling and message settings',
+                  json: 'The whole layout as JSON, to read or edit by hand',
+                  help: 'The markers that can be used in templates'};
+
+function render() {
+  $('tabs').replaceChildren(...Object.entries(TAB_NAMES).map(([k, n]) =>
+    el('button', {class: tab === k ? 'on' : '', title: TAB_TIPS[k], onclick: () => { tab = k; render(); }}, n)));
+  $('panel').replaceChildren(TABS[tab]());
+  fillPreviewList();
+}
+
+function fillPreviewList() {
+  const sel2 = $('p-what');
+  const opts = [...(layout.screens || []).map((s, i) => ['s' + i, 'Screen ' + (i + 1) + ': ' + s.name]),
+                ...(layout.alarms || []).map((a, i) => ['a' + i, 'Alarm: ' + a.name])];
+  const cur = sel2.value || (tab === 'alarms' ? 'a' + sel.alarms : 's' + sel.screens);
+  const key = opts.map(o => o.join()).join('|');
+  if (sel2.dataset.key !== key) {
+    sel2.replaceChildren(...opts.map(([v, n]) => el('option', {value: v}, n)));
+    sel2.dataset.key = key;
+  }
+  if (opts.some(o => o[0] === cur)) sel2.value = cur;
+}
+
+function env(t, alarm) {
+  return {vars: layout.vars || [], images: [...(layout.glyphs || []).map(g => ({...g, w: 1, h: 1})), ...(layout.images || [])],
+          now: new Date(), ip: nodeIp, nodeName, alarm,
+          event: alarm ? {class: alarm.class ?? 1, type: alarm.type ?? 2, index: alarm.index ?? 0, zone: alarm.zone ?? 1,
+                          subzone: alarm.subzone ?? 2, guid: 'FF:FF:FF:FF:FF:FF:FF:FE:00:00:00:00:00:00:00:05',
+                          data: [alarm.index ?? 0, alarm.zone ?? 1, alarm.subzone ?? 2], meas: false, value: 0, unit: 0} : null,
+          screenNo: 1, screens: (layout.screens || []).length, screenName: ''};
+}
+
+function tick() {
+  const what = $('p-what').value || 's0';
+  const t = $('p-run').checked ? performance.now() - previewStart : 0;
+  const isAlarm = what[0] === 'a';
+  const target = (isAlarm ? layout.alarms : layout.screens)?.[+what.slice(1)];
+  if (target) {
+    const e = env(t, isAlarm ? target : null);
+    e.screenNo = +what.slice(1) + 1;
+    e.screenName = target.name;
+    const frame = renderFrame(target, hw, t, e);
+    let lit = true, on = true;
+    if (isAlarm && (target.blink ?? 500)) {
+      const ph = Math.floor(t / (target.blink ?? 500)) % 2 === 0;
+      const m = target.blinkMode || 'backlight';
+      if (m === 'backlight' || m === 'both') lit = ph;
+      if (m === 'display' || m === 'both') on = ph;
+    }
+    drawLcd($('lcd'), hw, frame, target.color || $('d-color').value, lit, on);
+    const unknown = [];
+    for (const l of target.lines || []) {
+      const txt = typeof l === 'string' ? l : l.text;
+      for (const m of String(txt || '').matchAll(/\{\{(.*?)\}\}/g)) {
+        const out = expand('{{' + m[1] + '}}', e);
+        if (out.startsWith('?')) unknown.push(m[1]);
+      }
+    }
+    $('p-info').innerHTML = 'User glyphs: ' + frame.glyphs.length + ' of 8' +
+      (frame.overflow ? ' <span class="warn">&mdash; more than 8 are needed, some show as ?</span>' : '') +
+      (unknown.length ? '<br><span class="warn">Unknown markers: ' + unknown.join(', ') + '</span>' : '') +
+      (!isAlarm ? '<br>Shown for ' + (target.duration || 5) + ' s' + (target.requireData ? ', only when its variables have values' : '') : '');
+  }
+  requestAnimationFrame(tick);
+}
+
+// ===========================================================================
+//                                The node
+// ===========================================================================
+
+function base() { return local ? $('c-url').value.replace(/\/+$/, '') : location.origin; }
+function headers(json) {
+  const h = {};
+  if (json) h['Content-Type'] = 'application/json';
+  if (local) h.Authorization = 'Basic ' + btoa($('c-user').value + ':' + $('c-pw').value);
+  return h;
+}
+async function api(path, body) {
+  const r = await fetch(base() + path, body === undefined ? {headers: headers(false), cache: 'no-store'}
+    : {method: 'POST', headers: headers(true), body: typeof body === 'string' ? body : JSON.stringify(body)});
+  if (r.status === 401) throw new Error('wrong user or password');
+  return r.json();
+}
+
+async function loadHw() {
+  try {
+    const h = await api('/api/display/hw');
+    hw.cols = h.cols; hw.rows = h.rows; hw.charset = h.charset || 'TFT';
+    hw.theme = h.theme || 'dark'; hw.dots = h.dots !== false; hw.maxFont = h.maxFont || 0;
+    showHw();
+    const st = await api('/api/display/state');
+    if (st.ip) nodeIp = st.ip;
+    if (st.name) nodeName = st.name;
+  } catch (e) { /* Keep the editor's size */ }
+}
+function showHw() { $('d-cols').value = hw.cols; $('d-rows').value = hw.rows; $('d-theme').value = hw.theme; }
+
+async function loadFrom(path, what) {
+  try {
+    layout = await api(path);
+    previewStart = performance.now();
+    status(what, 'ok');
+    render();
+  } catch (e) { status('Load failed: ' + e.message, 'warn'); }
+}
+
+$('b-load').onclick = () => { loadHw(); loadFrom('/api/display/layout', 'Loaded from the node'); };
+$('b-def').onclick = () => {
+  if (!confirm('Load the built in layout into the editor? (Save to node to use it)')) return;
+  loadFrom('/api/display/default', 'Built in layout loaded (not saved)');
+};
+$('b-save').onclick = async () => {
+  try {
+    const j = await api('/api/display/layout', JSON.stringify(layout));
+    status(j.ok ? 'Saved on the node' : 'The node says: ' + j.error, j.ok ? 'ok' : 'warn');
+  } catch (e) { status('Save failed: ' + e.message, 'warn'); }
+};
+$('b-dl').onclick = () => {
+  const a = el('a', {href: URL.createObjectURL(new Blob([JSON.stringify(layout, null, 2)], {type: 'application/json'})),
+                     download: 'lcd-layout.json'});
+  a.click();
+};
+$('b-open').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try { layout = JSON.parse(await f.text()); status('Opened ' + f.name, 'ok'); render(); }
+  catch (err) { status(f.name + ': ' + err.message, 'warn'); }
+  e.target.value = '';
+};
+$('p-restart').onclick = () => { previewStart = performance.now(); };
+$('p-what').onchange = () => { previewStart = performance.now(); };
+$('d-cols').oninput = () => { hw.cols = Math.min(40, Math.max(8, +$('d-cols').value || 16)); };
+$('d-rows').oninput = () => { hw.rows = Math.min(8, Math.max(1, +$('d-rows').value || 6)); };
+$('d-theme').onchange = () => { hw.theme = $('d-theme').value; };
+
+if (local) {
+  $('conn').style.display = 'flex';
+  $('b-back').style.display = 'none';
+  for (const k of ['c-url', 'c-user']) {
+    $(k).value = localStorage.getItem('vscp-tds3-' + k) || $(k).value;
+    $(k).onchange = () => localStorage.setItem('vscp-tds3-' + k, $(k).value);
+  }
+  layout = {settings: {}, vars: [], glyphs: [], images: [], screens: [{name: 'Hello', duration: 5,
+            lines: [{text: 'Hello {{name}}', align: 'center'}, {text: '{{time}}', align: 'center'}]}], alarms: []};
+  status('Open a file or enter the node and load', '');
+  showHw();
+  render();
+} else {
+  showHw();
+  loadHw();
+  loadFrom('/api/display/layout', 'Loaded from the node');
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

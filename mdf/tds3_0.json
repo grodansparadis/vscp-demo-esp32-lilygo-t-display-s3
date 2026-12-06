@@ -1,0 +1,1440 @@
+{
+  "module": {
+    "name": "VSCP LilyGO T-Display S3 demo",
+    "copyright": "(C) Ake Hedman, the VSCP project 2026",
+    "level": 1,
+    "model": "A",
+    "version": "0.0.1",
+    "changed": "2026-12-06",
+    "buffersize": 512,
+    "description": [
+      {
+        "en": "A LilyGO T-Display S3 (ESP32-S3 with a 1.9 inch 170x320 colour TFT) used as a character display: a grid of 8-40 columns and 1-8 rows. It shows screens from a template with mustache markers filled from VSCP events: measurements, other event data, time and node information. Rolling text, big digits, user glyphs and animated images, colours per screen, and alarms that blink the display. Two buttons. Wi-Fi with the VSCP tcp/ip link server and client, UDP, multicast, MQTT, websockets ws1/ws2 and a web interface with a template editor."
+      }
+    ],
+    "infourl": [
+      {
+        "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3"
+      }
+    ],
+    "manufacturer": {
+      "name": "the VSCP project",
+      "address": {
+        "street": "Brattbergavägen 17",
+        "city": "Los",
+        "town": "",
+        "region": "",
+        "postcode": "82770",
+        "state": "",
+        "country": "Sweden"
+      },
+      "telephone": [],
+      "email": [
+        {
+          "address": "info@vscp.org",
+          "description": [
+            {
+              "en": "General email"
+            }
+          ]
+        }
+      ],
+      "web": [
+        {
+          "address": "https://www.vscp.org",
+          "description": [
+            {
+              "en": "VSCP"
+            }
+          ]
+        }
+      ]
+    },
+    "boot": {
+      "algorithm": 0,
+      "blocksize": 4096,
+      "blockcount": 0
+    },
+    "files": [
+      {
+        "picture": [
+          {
+            "name": "Box",
+            "url": "https://github.com/grodansparadis/vscp-demo-esp32-lilygo-t-display-s3/blob/main/docs/images/box-battery.png",
+            "format": "png",
+            "date": "2026-12-06",
+            "description": [
+              {
+                "en": "The 3D printed box for the LilyGO T-Display S3"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "video": []
+      },
+      {
+        "manual": [
+          {
+            "name": "Manual",
+            "path": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3",
+            "format": "html",
+            "language": "en",
+            "date": "2026-12-06",
+            "description": [
+              {
+                "en": "Documentation"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "firmware": []
+      },
+      {
+        "driver": []
+      },
+      {
+        "setup": []
+      }
+    ],
+    "registers": [
+      {
+        "name": "Zone",
+        "page": 0,
+        "offset": 0,
+        "span": 1,
+        "width": 8,
+        "access": "rw",
+        "type": "std",
+        "default": "0",
+        "min": 0,
+        "max": 255,
+        "fgcolor": "0x0",
+        "bgcolor": "0x0",
+        "description": [
+          {
+            "en": "Zone of the display. CLASS1.DISPLAY events must have this zone (or 255) and the button events are sent with it."
+          }
+        ],
+        "infourl": [
+          {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node"
+          }
+        ]
+      },
+      {
+        "name": "Subzone",
+        "page": 0,
+        "offset": 1,
+        "span": 1,
+        "width": 8,
+        "access": "rw",
+        "type": "std",
+        "default": "0",
+        "min": 0,
+        "max": 255,
+        "fgcolor": "0x0",
+        "bgcolor": "0x0",
+        "description": [
+          {
+            "en": "Subzone of the display. CLASS1.DISPLAY events must have this subzone (or 255)."
+          }
+        ],
+        "infourl": [
+          {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node"
+          }
+        ]
+      },
+      {
+        "name": "Status",
+        "page": 0,
+        "offset": 2,
+        "span": 1,
+        "width": 8,
+        "access": "r",
+        "type": "std",
+        "default": "0",
+        "min": 0,
+        "max": 255,
+        "fgcolor": "0x0",
+        "bgcolor": "0x0",
+        "description": [
+          {
+            "en": "Status of the display (read only)."
+          }
+        ],
+        "infourl": [
+          {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node"
+          }
+        ],
+        "bit": [
+          {
+            "name": "Alarm shown",
+            "pos": 0,
+            "width": 1,
+            "default": 0,
+            "min": 0,
+            "max": 1,
+            "access": "r",
+            "description": [
+              {
+                "en": "An alarm is shown"
+              }
+            ]
+          },
+          {
+            "name": "Message shown",
+            "pos": 1,
+            "width": 1,
+            "default": 0,
+            "min": 0,
+            "max": 1,
+            "access": "r",
+            "description": [
+              {
+                "en": "A CLASS1.DISPLAY or web message is shown"
+              }
+            ]
+          },
+          {
+            "name": "Display on",
+            "pos": 2,
+            "width": 1,
+            "default": 0,
+            "min": 0,
+            "max": 1,
+            "access": "r",
+            "description": [
+              {
+                "en": "The display is on"
+              }
+            ]
+          },
+          {
+            "name": "Backlight on",
+            "pos": 3,
+            "width": 1,
+            "default": 0,
+            "min": 0,
+            "max": 1,
+            "access": "r",
+            "description": [
+              {
+                "en": "The backlight is on"
+              }
+            ]
+          },
+          {
+            "name": "Display ready",
+            "pos": 7,
+            "width": 1,
+            "default": 0,
+            "min": 0,
+            "max": 1,
+            "access": "r",
+            "description": [
+              {
+                "en": "The display was set up"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Control",
+        "page": 0,
+        "offset": 3,
+        "span": 1,
+        "width": 8,
+        "access": "rw",
+        "type": "std",
+        "default": "0xF8",
+        "min": 0,
+        "max": 255,
+        "fgcolor": "0x0",
+        "bgcolor": "0x0",
+        "description": [
+          {
+            "en": "Control of the display (saved)."
+          }
+        ],
+        "infourl": [
+          {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node"
+          }
+        ],
+        "bit": [
+          {
+            "name": "Button events",
+            "pos": 3,
+            "width": 1,
+            "default": 1,
+            "min": 0,
+            "max": 1,
+            "access": "rw",
+            "description": [
+              {
+                "en": "The buttons send CLASS1.INFORMATION Button events"
+              }
+            ]
+          },
+          {
+            "name": "Messages",
+            "pos": 4,
+            "width": 1,
+            "default": 1,
+            "min": 0,
+            "max": 1,
+            "access": "rw",
+            "description": [
+              {
+                "en": "Text from CLASS1.DISPLAY events is shown"
+              }
+            ]
+          },
+          {
+            "name": "Alarms",
+            "pos": 5,
+            "width": 1,
+            "default": 1,
+            "min": 0,
+            "max": 1,
+            "access": "rw",
+            "description": [
+              {
+                "en": "Alarms of the layout are shown"
+              }
+            ]
+          },
+          {
+            "name": "Rotate",
+            "pos": 6,
+            "width": 1,
+            "default": 1,
+            "min": 0,
+            "max": 1,
+            "access": "rw",
+            "description": [
+              {
+                "en": "Screens change by themselves"
+              }
+            ]
+          },
+          {
+            "name": "Enable",
+            "pos": 7,
+            "width": 1,
+            "default": 1,
+            "min": 0,
+            "max": 1,
+            "access": "rw",
+            "description": [
+              {
+                "en": "The display is on"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Screen",
+        "page": 0,
+        "offset": 4,
+        "span": 1,
+        "width": 8,
+        "access": "rw",
+        "type": "std",
+        "default": "0",
+        "min": 0,
+        "max": 255,
+        "fgcolor": "0x0",
+        "bgcolor": "0x0",
+        "description": [
+          {
+            "en": "Screen shown, 0 is the first. Write to show another screen."
+          }
+        ],
+        "infourl": [
+          {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node"
+          }
+        ]
+      },
+      {
+        "name": "Screens",
+        "page": 0,
+        "offset": 5,
+        "span": 1,
+        "width": 8,
+        "access": "r",
+        "type": "std",
+        "default": "0",
+        "min": 0,
+        "max": 255,
+        "fgcolor": "0x0",
+        "bgcolor": "0x0",
+        "description": [
+          {
+            "en": "Number of screens in the layout (read only)."
+          }
+        ],
+        "infourl": [
+          {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node"
+          }
+        ]
+      },
+      {
+        "name": "Brightness",
+        "page": 0,
+        "offset": 6,
+        "span": 1,
+        "width": 8,
+        "access": "rw",
+        "type": "std",
+        "default": "255",
+        "min": 0,
+        "max": 255,
+        "fgcolor": "0x0",
+        "bgcolor": "0x0",
+        "description": [
+          {
+            "en": "Backlight brightness 0-255 (saved)."
+          }
+        ],
+        "infourl": [
+          {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node"
+          }
+        ]
+      },
+      {
+        "name": "Red",
+        "page": 0,
+        "offset": 7,
+        "span": 1,
+        "width": 8,
+        "access": "rw",
+        "type": "std",
+        "default": "255",
+        "min": 0,
+        "max": 255,
+        "fgcolor": "0x0",
+        "bgcolor": "0x0",
+        "description": [
+          {
+            "en": "Colour of the text (theme dark) or background (theme LCD), red part (saved)."
+          }
+        ],
+        "infourl": [
+          {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node"
+          }
+        ]
+      },
+      {
+        "name": "Green",
+        "page": 0,
+        "offset": 8,
+        "span": 1,
+        "width": 8,
+        "access": "rw",
+        "type": "std",
+        "default": "255",
+        "min": 0,
+        "max": 255,
+        "fgcolor": "0x0",
+        "bgcolor": "0x0",
+        "description": [
+          {
+            "en": "Colour of the text (theme dark) or background (theme LCD), green part (saved)."
+          }
+        ],
+        "infourl": [
+          {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node"
+          }
+        ]
+      },
+      {
+        "name": "Blue",
+        "page": 0,
+        "offset": 9,
+        "span": 1,
+        "width": 8,
+        "access": "rw",
+        "type": "std",
+        "default": "255",
+        "min": 0,
+        "max": 255,
+        "fgcolor": "0x0",
+        "bgcolor": "0x0",
+        "description": [
+          {
+            "en": "Colour of the text (theme dark) or background (theme LCD), blue part (saved)."
+          }
+        ],
+        "infourl": [
+          {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node"
+          }
+        ]
+      },
+      {
+        "name": "Contrast",
+        "page": 0,
+        "offset": 10,
+        "span": 1,
+        "width": 8,
+        "access": "rw",
+        "type": "std",
+        "default": "40",
+        "min": 0,
+        "max": 255,
+        "fgcolor": "0x0",
+        "bgcolor": "0x0",
+        "description": [
+          {
+            "en": "Not used by the TFT; kept so the registers are the same as on the VSCP LCD display (saved)."
+          }
+        ],
+        "infourl": [
+          {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node"
+          }
+        ]
+      },
+      {
+        "name": "Alarms",
+        "page": 0,
+        "offset": 11,
+        "span": 1,
+        "width": 8,
+        "access": "rw",
+        "type": "std",
+        "default": "0",
+        "min": 0,
+        "max": 255,
+        "fgcolor": "0x0",
+        "bgcolor": "0x0",
+        "description": [
+          {
+            "en": "Active alarms, one bit per alarm of the layout (the first eight). Write any value to acknowledge all alarms."
+          }
+        ],
+        "infourl": [
+          {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node"
+          }
+        ]
+      },
+      {
+        "name": "Button code",
+        "page": 0,
+        "offset": 12,
+        "span": 1,
+        "width": 8,
+        "access": "rw",
+        "type": "std",
+        "default": "0",
+        "min": 0,
+        "max": 255,
+        "fgcolor": "0x0",
+        "bgcolor": "0x0",
+        "description": [
+          {
+            "en": "Code (data byte 4) of the CLASS1.INFORMATION Button events of the buttons (saved)."
+          }
+        ],
+        "infourl": [
+          {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node"
+          }
+        ]
+      }
+    ],
+    "dmatrix": {
+      "level": 1,
+      "start-page": 0,
+      "start-offset": "0x20",
+      "rowcount": 8,
+      "rowsize": 8,
+      "action": [
+        {
+          "name": "NOOP",
+          "code": 0,
+          "description": {
+            "en": "No operation"
+          },
+          "infourl": {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node?id=decision-matrix"
+          }
+        },
+        {
+          "name": "Next screen",
+          "code": 1,
+          "description": {
+            "en": "Show the next screen"
+          },
+          "infourl": {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node?id=decision-matrix"
+          }
+        },
+        {
+          "name": "Previous screen",
+          "code": 2,
+          "description": {
+            "en": "Show the previous screen"
+          },
+          "infourl": {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node?id=decision-matrix"
+          }
+        },
+        {
+          "name": "Go to screen",
+          "code": 3,
+          "description": {
+            "en": "Show a screen"
+          },
+          "infourl": {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node?id=decision-matrix"
+          },
+          "param": [
+            {
+              "name": "parameter",
+              "description": {
+                "en": "Screen, 0 is the first"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Display on/off",
+          "code": 4,
+          "description": {
+            "en": "Turn the display on or off"
+          },
+          "infourl": {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node?id=decision-matrix"
+          },
+          "param": [
+            {
+              "name": "parameter",
+              "description": {
+                "en": "0 off, 1 on, 2 toggle"
+              },
+              "valuelist": [
+                {
+                  "value": "0x00",
+                  "name": "Off",
+                  "description": {
+                    "en": "Off"
+                  }
+                },
+                {
+                  "value": "0x01",
+                  "name": "On",
+                  "description": {
+                    "en": "On"
+                  }
+                },
+                {
+                  "value": "0x02",
+                  "name": "Toggle",
+                  "description": {
+                    "en": "Toggle"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Backlight on/off",
+          "code": 5,
+          "description": {
+            "en": "Turn the backlight on or off"
+          },
+          "infourl": {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node?id=decision-matrix"
+          },
+          "param": [
+            {
+              "name": "parameter",
+              "description": {
+                "en": "0 off, 1 on, 2 toggle"
+              },
+              "valuelist": [
+                {
+                  "value": "0x00",
+                  "name": "Off",
+                  "description": {
+                    "en": "Off"
+                  }
+                },
+                {
+                  "value": "0x01",
+                  "name": "On",
+                  "description": {
+                    "en": "On"
+                  }
+                },
+                {
+                  "value": "0x02",
+                  "name": "Toggle",
+                  "description": {
+                    "en": "Toggle"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Brightness",
+          "code": 6,
+          "description": {
+            "en": "Set the backlight brightness"
+          },
+          "infourl": {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node?id=decision-matrix"
+          },
+          "param": [
+            {
+              "name": "parameter",
+              "description": {
+                "en": "Brightness 0-255"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Acknowledge alarms",
+          "code": 7,
+          "description": {
+            "en": "Acknowledge (remove) all active alarms"
+          },
+          "infourl": {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node?id=decision-matrix"
+          }
+        },
+        {
+          "name": "Start alarm",
+          "code": 8,
+          "description": {
+            "en": "Start an alarm of the layout"
+          },
+          "infourl": {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node?id=decision-matrix"
+          },
+          "param": [
+            {
+              "name": "parameter",
+              "description": {
+                "en": "Alarm, 0 is the first"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Screen rotation",
+          "code": 9,
+          "description": {
+            "en": "Start or stop the screen rotation"
+          },
+          "infourl": {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node?id=decision-matrix"
+          },
+          "param": [
+            {
+              "name": "parameter",
+              "description": {
+                "en": "0 stop, 1 run, 2 toggle"
+              },
+              "valuelist": [
+                {
+                  "value": "0x00",
+                  "name": "Stop",
+                  "description": {
+                    "en": "Stop"
+                  }
+                },
+                {
+                  "value": "0x01",
+                  "name": "Run",
+                  "description": {
+                    "en": "Run"
+                  }
+                },
+                {
+                  "value": "0x02",
+                  "name": "Toggle",
+                  "description": {
+                    "en": "Toggle"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Clear message",
+          "code": 10,
+          "description": {
+            "en": "Remove the message shown"
+          },
+          "infourl": {
+            "en": "https://grodansparadis.github.io/vscp-demo-esp32-lilygo-t-display-s3/#/vscp-node?id=decision-matrix"
+          }
+        }
+      ]
+    },
+    "events": [
+      {
+        "name": "Button",
+        "class": 20,
+        "type": 1,
+        "priority": 3,
+        "dir": "out",
+        "description": [
+          {
+            "en": "Sent when the BOOT button is clicked (control bit 3)."
+          }
+        ],
+        "data": [
+          {
+            "name": "type",
+            "offset": 0,
+            "description": [
+              {
+                "en": "2 = button released (click)"
+              }
+            ]
+          },
+          {
+            "name": "zone",
+            "offset": 1,
+            "description": [
+              {
+                "en": "Zone register"
+              }
+            ]
+          },
+          {
+            "name": "subzone",
+            "offset": 2,
+            "description": [
+              {
+                "en": "Subzone register"
+              }
+            ]
+          },
+          {
+            "name": "click",
+            "offset": 3,
+            "description": [
+              {
+                "en": "1 = single click, 2 = double click"
+              }
+            ]
+          },
+          {
+            "name": "code",
+            "offset": 4,
+            "description": [
+              {
+                "en": "Button code register"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Clear display",
+        "class": 102,
+        "type": 1,
+        "priority": 3,
+        "dir": "in",
+        "description": [
+          {
+            "en": "Remove the message."
+          }
+        ],
+        "data": [
+          {
+            "name": "index",
+            "offset": 0,
+            "description": [
+              {
+                "en": "Index"
+              }
+            ]
+          },
+          {
+            "name": "zone",
+            "offset": 1,
+            "description": [
+              {
+                "en": "Zone, must match the zone register (255 = all)"
+              }
+            ]
+          },
+          {
+            "name": "subzone",
+            "offset": 2,
+            "description": [
+              {
+                "en": "Subzone, must match the subzone register (255 = all)"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Position cursor",
+        "class": 102,
+        "type": 2,
+        "priority": 3,
+        "dir": "in",
+        "description": [
+          {
+            "en": "Set the row and column of Write display."
+          }
+        ],
+        "data": [
+          {
+            "name": "index",
+            "offset": 0,
+            "description": [
+              {
+                "en": "Index"
+              }
+            ]
+          },
+          {
+            "name": "zone",
+            "offset": 1,
+            "description": [
+              {
+                "en": "Zone, must match the zone register (255 = all)"
+              }
+            ]
+          },
+          {
+            "name": "subzone",
+            "offset": 2,
+            "description": [
+              {
+                "en": "Subzone, must match the subzone register (255 = all)"
+              }
+            ]
+          },
+          {
+            "name": "row",
+            "offset": 3,
+            "description": [
+              {
+                "en": "Row"
+              }
+            ]
+          },
+          {
+            "name": "column",
+            "offset": 4,
+            "description": [
+              {
+                "en": "Column"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Write display",
+        "class": 102,
+        "type": 3,
+        "priority": 3,
+        "dir": "in",
+        "description": [
+          {
+            "en": "Write character codes at the cursor and show them as a message."
+          }
+        ],
+        "data": [
+          {
+            "name": "index",
+            "offset": 0,
+            "description": [
+              {
+                "en": "Index"
+              }
+            ]
+          },
+          {
+            "name": "zone",
+            "offset": 1,
+            "description": [
+              {
+                "en": "Zone, must match the zone register (255 = all)"
+              }
+            ]
+          },
+          {
+            "name": "subzone",
+            "offset": 2,
+            "description": [
+              {
+                "en": "Subzone, must match the subzone register (255 = all)"
+              }
+            ]
+          },
+          {
+            "name": "char",
+            "offset": 3,
+            "description": [
+              {
+                "en": "Character codes ..."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Write display buffer",
+        "class": 102,
+        "type": 4,
+        "priority": 3,
+        "dir": "in",
+        "description": [
+          {
+            "en": "Write character codes to the buffer."
+          }
+        ],
+        "data": [
+          {
+            "name": "index",
+            "offset": 0,
+            "description": [
+              {
+                "en": "Index"
+              }
+            ]
+          },
+          {
+            "name": "zone",
+            "offset": 1,
+            "description": [
+              {
+                "en": "Zone, must match the zone register (255 = all)"
+              }
+            ]
+          },
+          {
+            "name": "subzone",
+            "offset": 2,
+            "description": [
+              {
+                "en": "Subzone, must match the subzone register (255 = all)"
+              }
+            ]
+          },
+          {
+            "name": "char",
+            "offset": 3,
+            "description": [
+              {
+                "en": "Character codes ..."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Show display buffer",
+        "class": 102,
+        "type": 5,
+        "priority": 3,
+        "dir": "in",
+        "description": [
+          {
+            "en": "Show the buffer as a message."
+          }
+        ],
+        "data": [
+          {
+            "name": "index",
+            "offset": 0,
+            "description": [
+              {
+                "en": "Index"
+              }
+            ]
+          },
+          {
+            "name": "zone",
+            "offset": 1,
+            "description": [
+              {
+                "en": "Zone, must match the zone register (255 = all)"
+              }
+            ]
+          },
+          {
+            "name": "subzone",
+            "offset": 2,
+            "description": [
+              {
+                "en": "Subzone, must match the subzone register (255 = all)"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Set display buffer parameter",
+        "class": 102,
+        "type": 6,
+        "priority": 3,
+        "dir": "in",
+        "description": [
+          {
+            "en": "Set parameter {{param.n}} of the templates (no zone)."
+          }
+        ],
+        "data": [
+          {
+            "name": "index",
+            "offset": 0,
+            "description": [
+              {
+                "en": "Parameter 0-15"
+              }
+            ]
+          },
+          {
+            "name": "coding",
+            "offset": 1,
+            "description": [
+              {
+                "en": "0 byte, 1 integer, 2 string..."
+              }
+            ]
+          },
+          {
+            "name": "value",
+            "offset": 2,
+            "description": [
+              {
+                "en": "Value ..."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Show text",
+        "class": 102,
+        "type": 32,
+        "priority": 3,
+        "dir": "in",
+        "description": [
+          {
+            "en": "Show a text (UTF-8, Latin-1 accepted) as a message. Index 0 starts a new text, other indexes add to it."
+          }
+        ],
+        "data": [
+          {
+            "name": "index",
+            "offset": 0,
+            "description": [
+              {
+                "en": "Index"
+              }
+            ]
+          },
+          {
+            "name": "zone",
+            "offset": 1,
+            "description": [
+              {
+                "en": "Zone, must match the zone register (255 = all)"
+              }
+            ]
+          },
+          {
+            "name": "subzone",
+            "offset": 2,
+            "description": [
+              {
+                "en": "Subzone, must match the subzone register (255 = all)"
+              }
+            ]
+          },
+          {
+            "name": "text",
+            "offset": 3,
+            "description": [
+              {
+                "en": "Text bytes ..."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Set LED",
+        "class": 102,
+        "type": 48,
+        "priority": 3,
+        "dir": "in",
+        "description": [
+          {
+            "en": "Backlight on, off or blinking."
+          }
+        ],
+        "data": [
+          {
+            "name": "index",
+            "offset": 0,
+            "description": [
+              {
+                "en": "Index"
+              }
+            ]
+          },
+          {
+            "name": "zone",
+            "offset": 1,
+            "description": [
+              {
+                "en": "Zone, must match the zone register (255 = all)"
+              }
+            ]
+          },
+          {
+            "name": "subzone",
+            "offset": 2,
+            "description": [
+              {
+                "en": "Subzone, must match the subzone register (255 = all)"
+              }
+            ]
+          },
+          {
+            "name": "state",
+            "offset": 3,
+            "description": [
+              {
+                "en": "0 off, 1 on, 2 blink"
+              }
+            ]
+          },
+          {
+            "name": "on time MSB",
+            "offset": 4,
+            "description": [
+              {
+                "en": "Blink on time in ms (default 500)"
+              }
+            ]
+          },
+          {
+            "name": "on time LSB",
+            "offset": 5,
+            "description": [
+              {
+                "en": ""
+              }
+            ]
+          },
+          {
+            "name": "off time MSB",
+            "offset": 6,
+            "description": [
+              {
+                "en": "Blink off time in ms (default = on time)"
+              }
+            ]
+          },
+          {
+            "name": "off time LSB",
+            "offset": 7,
+            "description": [
+              {
+                "en": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Set color",
+        "class": 102,
+        "type": 49,
+        "priority": 3,
+        "dir": "in",
+        "description": [
+          {
+            "en": "Backlight colour (RGB backlight)."
+          }
+        ],
+        "data": [
+          {
+            "name": "index",
+            "offset": 0,
+            "description": [
+              {
+                "en": "Index"
+              }
+            ]
+          },
+          {
+            "name": "zone",
+            "offset": 1,
+            "description": [
+              {
+                "en": "Zone, must match the zone register (255 = all)"
+              }
+            ]
+          },
+          {
+            "name": "subzone",
+            "offset": 2,
+            "description": [
+              {
+                "en": "Subzone, must match the subzone register (255 = all)"
+              }
+            ]
+          },
+          {
+            "name": "red",
+            "offset": 3,
+            "description": [
+              {
+                "en": "Red 0-255"
+              }
+            ]
+          },
+          {
+            "name": "green",
+            "offset": 4,
+            "description": [
+              {
+                "en": "Green 0-255"
+              }
+            ]
+          },
+          {
+            "name": "blue",
+            "offset": 5,
+            "description": [
+              {
+                "en": "Blue 0-255"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Alarm occurred",
+        "class": 1,
+        "type": 2,
+        "priority": 3,
+        "dir": "in",
+        "description": [
+          {
+            "en": "Starts the alarms of the default layout."
+          }
+        ],
+        "data": [
+          {
+            "name": "alarm",
+            "offset": 0,
+            "description": [
+              {
+                "en": "Alarm byte"
+              }
+            ]
+          },
+          {
+            "name": "zone",
+            "offset": 1,
+            "description": [
+              {
+                "en": "Zone"
+              }
+            ]
+          },
+          {
+            "name": "subzone",
+            "offset": 2,
+            "description": [
+              {
+                "en": "Subzone"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Alarm reset",
+        "class": 1,
+        "type": 13,
+        "priority": 3,
+        "dir": "in",
+        "description": [
+          {
+            "en": "Clears the alarm of the default layout."
+          }
+        ],
+        "data": [
+          {
+            "name": "alarm",
+            "offset": 0,
+            "description": [
+              {
+                "en": "Alarm byte"
+              }
+            ]
+          },
+          {
+            "name": "zone",
+            "offset": 1,
+            "description": [
+              {
+                "en": "Zone"
+              }
+            ]
+          },
+          {
+            "name": "subzone",
+            "offset": 2,
+            "description": [
+              {
+                "en": "Subzone"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Measurements",
+        "class": 10,
+        "type": -1,
+        "priority": 3,
+        "dir": "in",
+        "description": [
+          {
+            "en": "Any measurement can be shown with a variable of the layout."
+          }
+        ],
+        "data": []
+      }
+    ]
+  }
+}

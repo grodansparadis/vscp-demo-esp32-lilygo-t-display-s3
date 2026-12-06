@@ -1,0 +1,160 @@
+<style>
+.lcd-wrap{display:flex;justify-content:center;margin:6px 0 14px}
+.lcd-frame{padding:14px;border-radius:12px;background:#2a2f33;box-shadow:inset 0 0 0 2px #444,0 6px 18px rgba(0,0,0,.4)}
+#lcd{display:block;width:640px;max-width:100%;aspect-ratio:320/170;border-radius:4px}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.ctl button{margin:0}
+.st{font-size:.9rem;color:#9eb4b8;text-align:center}
+.st b{color:#edf6f7}
+.al-on{color:#ff7a6b;font-weight:700}
+.vt td{padding:6px 8px}
+.vt .stale{color:#7d8f93}
+</style>
+<div class="lcd-wrap"><div class="lcd-frame"><canvas id="lcd" width="320" height="170"></canvas></div></div>
+<p class="st" id="st">Loading...</p>
+<fieldset><legend>Screens</legend>
+<div class="ctl">
+<button id="b-prev">&#9664; Previous</button>
+<button id="b-next">Next &#9654;</button>
+<button id="b-rot">Stop rotation</button>
+<button id="b-on">Display on/off</button>
+<button id="b-bl">Backlight on/off</button>
+</div>
+<select id="sel-screen"></select>
+</fieldset>
+<fieldset><legend>Alarms</legend>
+<div id="alarms"></div>
+<div class="ctl"><button id="b-ack" class="bred">Acknowledge alarms</button></div>
+</fieldset>
+<fieldset><legend>Message</legend>
+<input id="msg" maxlength="200" placeholder="Text to show (\n for a new row)">
+<div class="ctl"><button id="b-msg" class="bgrn">Show for 10 s</button><button id="b-clr">Remove message</button></div>
+</fieldset>
+<fieldset><legend>Variables</legend>
+<table class="vt"><tbody id="vars"></tbody></table>
+</fieldset>
+<p><form class="button" action="/editor" method="get"><button class="bgrn">Template editor</button></form></p>
+<p><form class="button" action="/cfgdisplay" method="get"><button>Display hardware</button></form></p>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const canvas = $('lcd');
+  const ctx = canvas.getContext('2d');
+  let state = null;
+
+  // Draw the display as the TFT does (lcd.c): 320 x 170 pixels in cells,
+  // characters in the device's font size, user glyphs (U+E000 + n) as 5 x 8
+  // dots over the cell, the colour as text (theme dark) or background (lcd)
+  function draw(s) {
+    const W = 320, H = 170;
+    canvas.width = W;
+    canvas.height = H;
+    const cw = Math.floor(W / s.cols), ch = Math.floor(H / s.rows);
+    const x0 = Math.floor((W - cw * s.cols) / 2), y0 = Math.floor((H - ch * s.rows) / 2);
+    const f = s.font || {size: 20, adv: 12, height: 24, ascent: 19};
+    const fx = Math.floor((cw - f.adv) / 2), fy = Math.floor((ch - f.height) / 2);
+    const n = parseInt((s.color || '#ffffff').slice(1), 16);
+    let rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    const max = Math.max(...rgb);
+    const bright = s.backlight && max ? 0.35 + 0.65 * (max / 255) * (max / 255) : 0.06;
+    if (max) rgb = rgb.map(v => v * 255 / max);
+    const css = (c, k) => 'rgb(' + c.map(v => Math.round(v * k * bright)).join(',') + ')';
+    const lcd = s.theme === 'lcd';
+    const bg = lcd ? css(rgb, 1) : css([0, 0, 0], 1), fg = lcd ? css(rgb, 1 / 8) : css(rgb, 1);
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+    if (!s.on) return;
+    ctx.fillStyle = fg;
+    ctx.font = 'bold ' + f.size + 'px "DejaVu Sans Mono", Menlo, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    const gap = s.dots && cw >= 15 && ch >= 24;
+    for (let r = 0; r < s.rows; r++) {
+      const chars = Array.from(s.lines[r] || '');
+      for (let c = 0; c < s.cols; c++) {
+        const x = x0 + c * cw, y = y0 + r * ch;
+        const t = chars[c] || ' ';
+        const cp = t.codePointAt(0);
+        if ((cp >= 0xE000 && cp < 0xE008) || cp === 0x2588) {
+          const g = cp === 0x2588 ? [31, 31, 31, 31, 31, 31, 31, 31] : s.glyphs[cp - 0xE000] || [];
+          for (let py = 0; py < 8; py++) for (let px = 0; px < 5; px++) {
+            if (!((g[py] >> (4 - px)) & 1)) continue;
+            const ax = Math.ceil(px * cw / 5), bx = Math.ceil((px + 1) * cw / 5);
+            const ay = Math.ceil(py * ch / 8), by = Math.ceil((py + 1) * ch / 8);
+            ctx.fillRect(x + ax, y + ay, bx - ax - (gap ? 1 : 0), by - ay - (gap ? 1 : 0));
+          }
+        } else if (t !== ' ') {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(x, y, cw, ch);
+          ctx.clip();
+          ctx.fillText(t, x + fx + f.adv / 2, y + fy + f.ascent);
+          ctx.restore();
+        }
+      }
+    }
+  }
+
+  function esc(t) {
+    return String(t).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  }
+
+  function show(s) {
+    state = s;
+    draw(s);
+    $('st').innerHTML = 'Showing <b>' + esc(s.mode === 'screen' ? (s.screenName || '-') : s.mode) + '</b>' +
+      (s.alarm ? ' &mdash; <span class="al-on">alarm ' + esc(s.alarm) + '</span>' : '') +
+      ' &mdash; ' + s.cols + 'x' + s.rows + ' &mdash; ' + esc(s.lcd);
+    $('b-rot').textContent = s.rotate ? 'Stop rotation' : 'Start rotation';
+    const sel = $('sel-screen');
+    if (sel.options.length !== s.screens.length) {
+      sel.innerHTML = s.screens.map((n, i) => '<option value="' + i + '">' + (i + 1) + ': ' + esc(n) + '</option>').join('');
+    }
+    if (document.activeElement !== sel && s.screen >= 0) sel.value = s.screen;
+    $('alarms').innerHTML = s.alarms.length ? s.alarms.map((a, i) =>
+      '<p>' + (a.active ? '<span class="al-on">&#9679; ' : '&#9675; ') + esc(a.name) + (a.active ? '</span>' : '') +
+      ' (' + a.count + ') <a href="#" data-alarm="' + i + '">test</a></p>').join('') : '<p>No alarms in the layout</p>';
+    $('vars').innerHTML = s.vars.map(v =>
+      '<tr class="' + (v.valid ? '' : 'stale') + '"><td class="name">' + esc(v.name) + '</td><td>' + esc(v.value) + ' ' +
+      esc(v.unit) + '</td><td class="prop">' + (v.age < 0 ? 'no event yet' : v.age + ' s ago, ' + v.count + ' events') +
+      '</td></tr>').join('') || '<tr><td>No variables in the layout</td></tr>';
+  }
+
+  async function poll() {
+    try {
+      const r = await fetch(location.origin + '/api/display/state', {cache: 'no-store'});
+      if (r.ok) show(await r.json());
+      else $('st').textContent = 'Error ' + r.status;
+    } catch (e) {
+      $('st').textContent = 'No answer from the node';
+    }
+    setTimeout(poll, 400);
+  }
+
+  async function cmd(body) {
+    try {
+      const r = await fetch(location.origin + '/api/display/cmd', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                                  body: JSON.stringify(body)});
+      const j = await r.json();
+      if (!j.ok) alert(j.error || 'Failed');
+    } catch (e) {
+      alert('No answer from the node');
+    }
+  }
+
+  $('b-prev').onclick = () => cmd({cmd: 'prev'});
+  $('b-next').onclick = () => cmd({cmd: 'next'});
+  $('b-rot').onclick = () => cmd({cmd: 'rotate', arg: 2});
+  $('b-on').onclick = () => cmd({cmd: 'on', arg: 2});
+  $('b-bl').onclick = () => cmd({cmd: 'backlight', arg: 2});
+  $('b-ack').onclick = () => cmd({cmd: 'ack'});
+  $('b-clr').onclick = () => cmd({cmd: 'clear'});
+  $('b-msg').onclick = () => cmd({cmd: 'message', text: $('msg').value.replace(/\\n/g, '\n'), time: 10});
+  $('sel-screen').onchange = e => cmd({cmd: 'goto', arg: +e.target.value});
+  $('alarms').onclick = e => {
+    const a = e.target.dataset.alarm;
+    if (a !== undefined) { e.preventDefault(); cmd({cmd: 'alarm', arg: +a}); }
+  };
+  poll();
+})();
+</script>

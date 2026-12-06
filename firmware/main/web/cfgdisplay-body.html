@@ -1,0 +1,101 @@
+<style>
+.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0 12px}
+.g2 label{font-size:.9rem}
+.hide{display:none}
+#msg{min-height:1.5em;text-align:center}
+.ok{color:#63bf82}.bad{color:#ff7a6b}
+</style>
+<p class="prop">The display: <b id="status">...</b></p>
+<fieldset><legend>Character grid</legend>
+<div class="g2">
+<label>Size (columns x rows)<select id="size">
+<option>10x3</option><option>16x2</option><option>16x4</option><option>20x4</option><option>20x5</option>
+<option>20x6</option><option>26x6</option><option>26x7</option><option>32x8</option><option>40x8</option>
+<option value="custom">Other...</option></select></label>
+<label class="cs">Columns<input id="cols" type="number" min="8" max="40"></label>
+<label class="cs">Rows<input id="rows" type="number" min="1" max="8"></label>
+<label>Largest font<select id="maxFont">
+<option value="0">As large as fits</option><option value="11">11 px</option><option value="13">13 px</option>
+<option value="15">15 px</option><option value="17">17 px</option><option value="20">20 px</option>
+<option value="24">24 px</option><option value="28">28 px</option><option value="33">33 px</option>
+<option value="39">39 px</option><option value="46">46 px</option><option value="54">54 px</option></select></label>
+</div>
+<small class="prop">The 320 x 170 pixels are divided in cells; each shows a character in the largest font that
+fits. 16x2 gives very large text, 40x8 small. A layout made for a character LCD works on any size.</small>
+</fieldset>
+<fieldset><legend>Look</legend>
+<div class="g2">
+<label>Theme<select id="theme">
+<option value="dark">Dark: text in the colour on black</option>
+<option value="lcd">LCD: dark text on the colour</option></select></label>
+<label><input id="dots" type="checkbox">Glyphs and big digits as dots</label>
+<label><input id="flip" type="checkbox">Turned: USB connector on the right</label>
+</div>
+<small class="prop">The colour is the "backlight colour" of the screens and alarms of the layout and registers
+7-9; brightness is register 6.</small>
+</fieldset>
+<fieldset><legend>Time</legend>
+<label>Time zone (POSIX TZ)<input id="tz" placeholder="CET-1CEST,M3.5.0,M10.5.0/3"></label>
+<small class="prop">Used by {{time}} and {{date}}. Examples: UTC0, CET-1CEST,M3.5.0,M10.5.0/3 (Central Europe),
+EST5EDT,M3.2.0,M11.1.0 (US Eastern), AEST-10AEDT,M10.1.0,M4.1.0/3 (Sydney).</small>
+</fieldset>
+<button id="save" class="bgrn">Save and use</button>
+<p id="msg" role="status"></p>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const num = id => parseInt($(id).value, 10);
+
+  function vis() {
+    const custom = $('size').value === 'custom';
+    document.querySelectorAll('.cs').forEach(e => e.classList.toggle('hide', !custom));
+  }
+
+  function fill(c) {
+    $('status').textContent = c.status;
+    const sz = c.cols + 'x' + c.rows;
+    $('size').value = [...$('size').options].some(o => o.value === sz) ? sz : 'custom';
+    $('cols').value = c.cols;
+    $('rows').value = c.rows;
+    $('maxFont').value = String(c.maxFont);
+    $('theme').value = c.theme;
+    $('dots').checked = c.dots;
+    $('flip').checked = c.flip;
+    $('tz').value = c.timezone;
+    vis();
+  }
+
+  function collect() {
+    let cols = num('cols'), rows = num('rows');
+    if ($('size').value !== 'custom') [cols, rows] = $('size').value.split('x').map(Number);
+    return {
+      cols, rows, maxFont: num('maxFont'), theme: $('theme').value, dots: $('dots').checked,
+      flip: $('flip').checked, timezone: $('tz').value.trim()
+    };
+  }
+
+  async function load() {
+    const r = await fetch(location.origin + '/api/display/hw', {cache: 'no-store'});
+    fill(await r.json());
+  }
+
+  $('size').addEventListener('change', vis);
+  $('save').onclick = async () => {
+    const msg = $('msg');
+    msg.className = '';
+    msg.textContent = 'Saving...';
+    try {
+      const r = await fetch(location.origin + '/api/display/hw', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                                 body: JSON.stringify(collect())});
+      const j = await r.json();
+      msg.className = j.ok ? 'ok' : 'bad';
+      msg.textContent = j.ok ? 'Saved. The display uses the new settings.' : j.error;
+      if (j.ok) setTimeout(load, 1500);
+    } catch (e) {
+      msg.className = 'bad';
+      msg.textContent = 'No answer from the node';
+    }
+  };
+  load();
+})();
+</script>
