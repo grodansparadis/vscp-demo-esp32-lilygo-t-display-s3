@@ -72,7 +72,7 @@ Browse to the address. The user name is `vscp` and the password `secret`.
 ## Show something from your system
 
 The built in layout has a clock with the date, a system screen (a chart
-of the free memory, a gauge of the Wi-Fi signal and a battery bar), a
+and a gauge of the Wi-Fi signal and a battery bar), a
 climate screen, a door screen and a screen with the node's state (address,
 Wi-Fi, battery). The climate screen appears as soon as a temperature
 (CLASS1.MEASUREMENT type 6) or humidity (type 35) arrives, on any
