@@ -146,6 +146,17 @@
           "text": "{{temp}}{{temp.unit}}  {{hum}}{{hum.unit}}",
           "align": "center"
         }
+      ],
+      "widgets": [
+        {
+          "type": "rect",
+          "x": 2,
+          "y": 5,
+          "w": 16,
+          "h": 1,
+          "color": "#0b3446",
+          "radius": 12
+        }
       ]
     },
     {
@@ -154,19 +165,72 @@
       "requireData": true,
       "color": "#ffb030",
       "lines": [
-        "{{img:thermo}} Temperature",
+        "{{img:thermo}} {{temp}} {{temp.unit}}",
+        "",
         {
-          "text": "{{temp}} {{temp.unit}}",
-          "align": "right"
+          "text": "{{hum}}%  ",
+          "align": "right",
+          "color": "#40c0ff"
         },
-        "{{img:drop}} Humidity",
+        "",
         {
-          "text": "{{hum}} {{hum.unit}}",
-          "align": "right"
+          "text": "{{img:drop}} Humid",
+          "align": "right",
+          "color": "#40c0ff"
+        }
+      ],
+      "widgets": [
+        {
+          "type": "bar",
+          "var": "temp",
+          "x": 0,
+          "y": 1,
+          "w": 12,
+          "h": 1,
+          "min": 0,
+          "max": 40,
+          "levels": [
+            {
+              "from": -100,
+              "color": "#40a0ff"
+            },
+            {
+              "from": 15,
+              "color": "#ffb030"
+            },
+            {
+              "from": 26,
+              "color": "#ff4830"
+            }
+          ]
         },
         {
-          "text": "min {{temp.min}} max {{temp.max}}",
-          "align": "center"
+          "type": "chart",
+          "var": "temp",
+          "x": 0,
+          "y": 2,
+          "w": 13,
+          "h": 4,
+          "period": 60,
+          "points": 60,
+          "fill": true
+        },
+        {
+          "type": "gauge",
+          "var": "hum",
+          "x": 13,
+          "y": 0,
+          "w": 7,
+          "h": 4,
+          "min": 0,
+          "max": 100,
+          "color": "#40c0ff",
+          "levels": [
+            {
+              "from": 70,
+              "color": "#8060ff"
+            }
+          ]
         }
       ]
     },
@@ -181,6 +245,17 @@
         {
           "text": "{{door}}",
           "align": "right"
+        }
+      ],
+      "widgets": [
+        {
+          "type": "rect",
+          "x": 0,
+          "y": 1,
+          "w": 20,
+          "h": 2,
+          "fill": false,
+          "radius": 10
         }
       ]
     },

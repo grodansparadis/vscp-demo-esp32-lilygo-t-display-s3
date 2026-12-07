@@ -232,8 +232,9 @@ the first event, `{{v}}` shows `staleText` (or the layout's
 | `font` | `big`: the first line is drawn with digits two rows high (`0–9 : . - ` and space). The other lines go below it |
 | `requireData` | Skip the screen while a variable it uses has no fresh value |
 | `color` | Colour while the screen is shown, `#rrggbb`: the text (theme *dark*) or the background (theme *LCD*) |
-| `lines` | Up to 8 rows: a text, or `{ "text", "align": "left"\|"center"\|"right", "scroll": "auto"\|"always"\|"off" }` |
+| `lines` | Up to 8 rows: a text, or `{ "text", "align": "left"\|"center"\|"right", "scroll": "auto"\|"always"\|"off", "color": "#rrggbb" }`. `color` is the colour of the row's text (else the screen's) |
 | `images` | Up to 4 images placed on cells (`x` column, `y` row, from 0) |
+| `widgets` | Up to 6 [widgets](#widgets): bars, gauges, charts and boxes |
 
 Screens change by themselves (rotation), with the button, from the
 [decision matrix](vscp-node.md#decision-matrix), from register 4 and from
@@ -247,6 +248,53 @@ default). `always` rolls also a short text; `off` cuts it. The settings
 `scrollSpeed` (ms per step, default 300), `scrollDelay` (ms before the text
 starts to move, 1500) and `scrollGap` (spaces between the end and the
 start, 4) are in `settings`.
+
+## Widgets
+
+Widgets are graphics under the text of a screen: a **bar** or a **gauge**
+that shows a variable's value, a **chart** of its history, or a **box**.
+Each takes an area of cells, so it moves with the grid when you change the
+display's size. Text written over a widget stands on it, so a value can be
+in a gauge or a label on a box.
+
+![Bar, chart and gauge](images/web-display.png ':size=480')
+
+```json
+"widgets": [
+  { "type": "bar", "var": "temp", "x": 0, "y": 1, "w": 12, "h": 1, "min": 0, "max": 40,
+    "levels": [ { "from": -100, "color": "#40a0ff" }, { "from": 15, "color": "#ffb030" },
+                { "from": 26, "color": "#ff4830" } ] },
+  { "type": "chart", "var": "temp", "x": 0, "y": 2, "w": 13, "h": 4, "period": 60, "points": 60, "fill": true },
+  { "type": "gauge", "var": "hum", "x": 13, "y": 0, "w": 7, "h": 4, "color": "#40c0ff" }
+]
+```
+
+| Key | Widgets | |
+| --- | ------- | - |
+| `type` | | `bar`, `gauge`, `chart` or `rect` |
+| `x`, `y`, `w`, `h` | all | The area: top left cell (from 0) and the size in cells |
+| `var` | bar, gauge, chart | The [variable](#variables) it shows |
+| `color` | all | `#rrggbb`. Default: the screen's text colour |
+| `min`, `max` | bar, gauge, chart | The range. Bar and gauge: 0–100 by default. Chart: from the values shown, if not given |
+| `levels` | bar, gauge | `[{ "from": 25, "color": "#ff4040" }, …]`: from this value up, this colour (up to 4, the last that matches is used) |
+| `dir` | bar | `right` (default) or `up` |
+| `period`, `points` | chart | One point every `period` seconds (default 60), `points` over the width (2–128, default 60) |
+| `fill` | chart, rect | Chart: the area under the line is coloured. Rect: filled (default) or a frame |
+| `radius` | rect | Corner radius in pixels (default 4) |
+
+- A **bar** has a dim track and a coloured part for the value. A **gauge**
+  is a 270° arc, open at the bottom; put the value as text in the middle.
+- Without a fresh value (see [Old values](#old-values)) a bar or gauge shows
+  only its track.
+- A **chart** keeps its points whatever screen is shown: with the default
+  60 points of 60 s it shows the last hour, the newest value at the right.
+  It starts with the first value of its variable, and a period without a
+  value leaves a gap. The history is kept when you save a layout that has
+  the same chart (same screen name, variable, period and points), and lost
+  when the node restarts.
+- A **rect** is a box behind text (a filled panel with round corners) or a
+  frame around it (`"fill": false`).
+- Widgets are drawn in their order, the text over them.
 
 ## Glyphs and images
 

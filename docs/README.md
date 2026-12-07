@@ -31,7 +31,9 @@ for character LCDs, so a layout made for one works on the other.
 - **Rolling text** for rows longer than the display, **big digits** two
   rows high, **user glyphs** (your own 5x8 pictures), **images** of up to
   eight cells and **animations**.
-- **Colours**: each screen and alarm has its colour (the text, or the
+- **Graphics**: [bars, gauges, charts](templates.md#widgets) of a
+  variable's history, and boxes, under the text; a colour per row.
+- **Colours**: each screen, row and alarm has its colour (the text, or the
   background in the *LCD* theme); brightness by PWM.
 - **Alarms**: an event (for example CLASS1.ALARM *Alarm occurred*) starts an
   alarm screen with the event's details; the display blinks until a clear

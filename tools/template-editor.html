@@ -37,6 +37,9 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,460px);gap:14
 .w1{width:70px}.w2{width:110px}.w3{width:170px}.w4{width:260px}.wf{flex:1;min-width:220px}
 .line{display:flex;gap:6px;align-items:center;margin:4px 0}
 .line input.t{flex:1;font-family:monospace}
+.line input.rc{width:34px;padding:0 2px;height:30px}
+.line input.rc.unset{opacity:.35}
+.row.widget{border-left:3px solid rgba(144,210,220,.35);padding-left:8px;margin:6px 0}
 .prev{position:sticky;top:10px;align-self:start}
 .lcdbox{display:flex;justify-content:center;padding:12px;background:#2a2f33;border-radius:12px}
 canvas{image-rendering:pixelated;max-width:100%}
@@ -448,12 +451,15 @@ function renderFrame(target, hw, t, env) {
     });
   }
   const lines = (target.lines || []).map(l => typeof l === 'string' ? {text: l} : l);
+  const rowColors = new Array(rows).fill(null);
   let r = 0, li = 0;
   if (target.font === 'big' && rows >= 2 && lines.length) {
     big(0, expand(lines[0].text, env), lines[0].align || 'left');
+    rowColors[0] = rowColors[1] = lines[0].color || null;
     r = 2; li = 1;
   }
   for (; r < rows && li < lines.length; r++, li++) {
+    rowColors[r] = lines[li].color || null;
     row(r, expand(lines[li].text, env), lines[li].align || 'left', lines[li].scroll || 'auto');
   }
   for (const ov of target.images || []) {
@@ -464,12 +470,140 @@ function renderFrame(target, hw, t, env) {
       for (let cx = 0; cx < (im.w || 1); cx++)
         if ((ov.y || 0) + cy < rows && (ov.x || 0) + cx < cols) put((ov.y || 0) + cy, (ov.x || 0) + cx, glyph(imageCell(im, fr, cx, cy)));
   }
-  return {cells, glyphs, overflow};
+  return {cells, glyphs, overflow, rowColors};
 }
 
 // ===========================================================================
 //                                 Drawing
 // ===========================================================================
+
+// Draw the shapes (bars, gauges, charts, boxes) as lcd.c does. g: the grid
+// {x0, y0, cw, ch}; bg: background [r, g, b]; k: brightness 0-1
+function drawShapes(ctx, shapes, g, bg, k) {
+  const hex = c => { const n = parseInt((c || '#ffffff').slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const mix = (a, b, f) => a.map((v, i) => v + (b[i] - v) * f);
+  const css = c => 'rgb(' + c.map(v => Math.round(v * k)).join(',') + ')';
+  for (const s of shapes || []) {
+    const c = hex(s.color), px = g.x0 + s.x * g.cw, py = g.y0 + s.y * g.ch, pw = s.w * g.cw, ph = s.h * g.ch;
+    if (pw < 4 || ph < 4) continue;
+    ctx.save();
+    if (s.type === 'rect') {
+      ctx.beginPath();
+      if (s.fill) { ctx.roundRect(px, py, pw, ph, Math.min(s.radius ?? 4, pw / 2, ph / 2)); ctx.fillStyle = css(c); ctx.fill(); }
+      else { ctx.roundRect(px + 1, py + 1, pw - 2, ph - 2, Math.max(0, Math.min((s.radius ?? 4) - 1, pw / 2, ph / 2))); ctx.lineWidth = 2; ctx.strokeStyle = css(c); ctx.stroke(); }
+    } else if (s.type === 'bar') {
+      const x0 = px + 2, y0 = py + 2, w = pw - 4, h = ph - 4;
+      const r = Math.min((s.up ? w : h) / 2, 6);
+      ctx.beginPath();
+      ctx.roundRect(x0, y0, w, h, r);
+      ctx.fillStyle = css(mix(bg, c, 60 / 255));
+      ctx.fill();
+      if (s.value !== undefined) {
+        ctx.clip();
+        ctx.fillStyle = css(c);
+        if (s.up) ctx.fillRect(x0, y0 + h * (1 - s.value), w, h * s.value);
+        else ctx.fillRect(x0, y0, w * s.value, h);
+      }
+    } else if (s.type === 'gauge') {
+      const rad = Math.min(pw, ph) / 2 - 1, t = Math.max(3, rad * 0.2), rm = rad - t / 2;
+      const cx = px + pw / 2, cy = py + ph / 2 + rad * 0.08;
+      const a0 = -1.25 * Math.PI, a1 = 0.25 * Math.PI; // -135° to 135° from the top
+      ctx.beginPath();
+      ctx.rect(px, py, pw, ph);
+      ctx.clip();
+      ctx.lineWidth = t;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(cx, cy, rm, a0, a1);
+      ctx.strokeStyle = css(mix(bg, c, 60 / 255));
+      ctx.stroke();
+      if (s.value !== undefined) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, rm, a0, a0 + (a1 - a0) * s.value);
+        ctx.strokeStyle = css(c);
+        ctx.stroke();
+      }
+    } else if (s.type === 'chart') {
+      const top = py + 3, height = ph - 7, x0 = px + 1, ncols = pw - 2;
+      const span = Math.max(2, s.span || 60), pts = s.points || [], off = span - pts.length;
+      ctx.beginPath();
+      ctx.rect(px, py, pw, ph);
+      ctx.clip();
+      ctx.fillStyle = css(mix(bg, c, 45 / 255));
+      for (let q = 1; q < 4; q++) {
+        const y = Math.floor(top + height * q / 4);
+        for (let x = x0; x < x0 + ncols; x++) if ((x & 3) === 0) ctx.fillRect(x, y, 1, 1);
+      }
+      // Runs of points with values
+      const runs = [];
+      let run = [];
+      pts.forEach((v, i) => {
+        if (v === null || v === undefined) { if (run.length) runs.push(run); run = []; return; }
+        run.push([x0 + 0.5 + (i + off) * (ncols - 1) / (span - 1), top + height - v * height]);
+      });
+      if (run.length) runs.push(run);
+      for (const r of runs) {
+        if (s.fill) {
+          ctx.beginPath();
+          ctx.moveTo(r[0][0], top + height + 1);
+          r.forEach(p => ctx.lineTo(p[0], p[1]));
+          ctx.lineTo(r[r.length - 1][0], top + height + 1);
+          ctx.closePath();
+          ctx.fillStyle = css(mix(bg, mix(bg, c, 80 / 255), 200 / 255));
+          ctx.fill();
+        }
+        ctx.beginPath();
+        r.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+        if (r.length === 1) ctx.lineTo(r[0][0] + 0.5, r[0][1]);
+        ctx.lineWidth = 2.4;
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = css(c);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+}
+
+// The shapes of a screen's widgets from the sample values (as make_shapes in
+// display.c). Charts get a made-up history around the sample.
+function makeShapes(target, hw, color, env) {
+  const shapes = [];
+  let rgb = (n => [(n >> 16) & 255, (n >> 8) & 255, n & 255])(parseInt((color || '#ffffff').slice(1), 16));
+  const max = Math.max(...rgb);
+  rgb = max ? rgb.map(v => Math.floor(v * 255 / max)) : [255, 255, 255];
+  if (hw.theme === 'lcd') rgb = rgb.map(v => Math.floor(v / 8));
+  const def = '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('');
+  for (const w of target.widgets || []) {
+    if ((w.x || 0) >= hw.cols || (w.y || 0) >= hw.rows || shapes.length >= 8) continue;
+    const x = w.x || 0, y = w.y || 0;
+    const s = {type: w.type || 'rect', x, y, w: Math.min(w.w || 1, hw.cols - x), h: Math.min(w.h || 1, hw.rows - y),
+               color: w.color || def, fill: w.fill ?? (w.type === 'rect' || !w.type), radius: w.radius ?? 4, up: w.dir === 'up'};
+    const v = env.vars.find(v => v.name === w.var);
+    const st = v ? sampleVar(v) : {valid: false};
+    if (st.valid) for (const l of w.levels || []) if (st.value >= (l.from ?? 0) && l.color) s.color = l.color;
+    const lo = w.min ?? 0, hi = w.max ?? 100;
+    if ((s.type === 'bar' || s.type === 'gauge') && st.valid) s.value = Math.min(1, Math.max(0, (st.value - lo) / ((hi - lo) || 1)));
+    if (s.type === 'chart') {
+      const n = Math.min(128, Math.max(2, w.points || 60));
+      s.span = n;
+      s.fill = !!w.fill;
+      if (st.valid) {
+        const amp = w.min !== undefined && w.max !== undefined ? (w.max - w.min) * 0.15 : Math.max(0.5, Math.abs(st.value) * 0.05);
+        const vals = Array.from({length: n}, (_, i) => st.value + amp * (0.7 * Math.sin((i - n + 1) / 6) + 0.3 * Math.sin((i - n + 1) / 2.3)));
+        let a = w.min, b = w.max;
+        if (a === undefined || b === undefined) {
+          const mn = Math.min(...vals), mx = Math.max(...vals), pad = Math.max(0.5, (mx - mn) * 0.1);
+          if (a === undefined) a = mn - pad;
+          if (b === undefined) b = mx + pad;
+        }
+        s.points = vals.map(x => Math.min(1, Math.max(0, (x - a) / ((b - a) || 1))));
+      } else s.points = [];
+    }
+    shapes.push(s);
+  }
+  return shapes;
+}
 
 // Draw as the TFT does (lcd.c): 320 x 170 pixels in cells, the largest font
 // that fits, user glyphs as 5 x 8 dots over the cell
@@ -494,11 +628,14 @@ function drawLcd(canvas, hw, frame, color, lit, on) {
   ctx.fillStyle = lcd ? css(rgb, 1) : css([0, 0, 0], 1);
   ctx.fillRect(0, 0, W, H);
   if (!on) return;
-  ctx.fillStyle = lcd ? css(rgb, 1 / 8) : css(rgb, 1);
+  drawShapes(ctx, frame.shapes, {x0, y0, cw, ch}, lcd ? rgb : [0, 0, 0], bright);
+  const fg = lcd ? css(rgb, 1 / 8) : css(rgb, 1);
   ctx.font = 'bold ' + size + 'px "DejaVu Sans Mono", Menlo, Consolas, monospace';
   ctx.textAlign = 'center';
   const gap = hw.dots !== false && cw >= 15 && ch >= 24;
   for (let r = 0; r < hw.rows; r++) for (let c = 0; c < hw.cols; c++) {
+    const rc = (frame.rowColors || [])[r];
+    ctx.fillStyle = rc ? 'rgb(' + [1, 3, 5].map(i => Math.round(parseInt(rc.substr(i, 2), 16) * bright)).join(',') + ')' : fg;
     const x = x0 + c * cw, y = y0 + r * ch, code = frame.cells[r * hw.cols + c];
     if ((code >= GLYPH_BASE && code < GLYPH_BASE + 8) || code === 0x7F) {
       const g = code === 0x7F ? [31, 31, 31, 31, 31, 31, 31, 31] : frame.glyphs[code - GLYPH_BASE] || [];
@@ -613,10 +750,56 @@ function linesEditor(obj) {
     const sc = el('select', {title: 'Scroll: auto = when longer than the row'}, ['auto', 'always', 'off'].map(o => el('option', {}, o)));
     sc.value = l.scroll || 'auto';
     sc.onchange = () => { l.scroll = sc.value; changed(); };
-    box.append(el('div', {class: 'line'}, (i + 1) + '', t, al, sc,
+    const co = el('input', {type: 'color', class: 'rc' + (l.color ? '' : ' unset'), value: l.color || '#ffffff',
+                            title: 'Text colour of this row (else the screen\'s colour)'});
+    co.oninput = () => { l.color = co.value; co.classList.remove('unset'); changed(); };
+    const cx = el('button', {class: 's', title: 'Row ' + (i + 1) + ': the screen\'s text colour', onclick: () => { delete l.color; changed(true); }}, '↺');
+    box.append(el('div', {class: 'line'}, (i + 1) + '', t, al, sc, co, l.color ? cx : null,
       el('button', {class: 's r', title: 'Remove row ' + (i + 1), onclick: () => { obj.lines.splice(i, 1); changed(true); }}, '✕')));
   });
   if (obj.lines.length < 8) box.append(el('button', {class: 's', title: 'Add a row of text (at most eight)', onclick: () => { obj.lines.push({text: ''}); changed(true); }}, '+ Row'));
+  return box;
+}
+
+// The widgets of a screen: bars, gauges, charts and boxes in an area of cells
+function widgetsEditor(s) {
+  s.widgets = s.widgets || [];
+  const box = el('div');
+  const vars = (layout.vars || []).map(v => v.name);
+  s.widgets.forEach((w, k) => {
+    const type = w.type || 'rect';
+    const levels = el('input', {class: 'w3', placeholder: '25=#ff4040; 30=#ff0000',
+      title: 'Colour levels: from this value up, this colour',
+      value: (w.levels || []).map(l => (l.from ?? 0) + '=' + l.color).join('; ')});
+    levels.oninput = () => {
+      const lv = levels.value.split(';').map(x => x.trim()).filter(Boolean).map(x => {
+        const [f, c] = x.split('=').map(y => y.trim());
+        return {from: parseFloat(f), color: c};
+      }).filter(l => !isNaN(l.from) && /^#[0-9a-fA-F]{6}$/.test(l.color));
+      if (lv.length) w.levels = lv; else delete w.levels;
+      changed();
+    };
+    const parts = [
+      field('Widget', w, 'type', 'select', {options: ['bar', 'gauge', 'chart', 'rect'], redraw: true,
+        tip: 'bar: a level, gauge: an arc, chart: the history of a variable, rect: a box'}),
+      type !== 'rect' ? field('Variable', w, 'var', 'select', {options: vars}) : null,
+      field('x', w, 'x', 'int', {ph: '0'}), field('y', w, 'y', 'int', {ph: '0'}),
+      field('w', w, 'w', 'int', {ph: '1', tip: 'Width in cells'}), field('h', w, 'h', 'int', {ph: '1', tip: 'Height in cells'}),
+      field('Colour', w, 'color', 'color'),
+      el('button', {class: 's', title: 'No colour of its own: the screen\'s text colour', onclick: () => { delete w.color; changed(true); }}, 'No colour')];
+    if (type === 'bar' || type === 'gauge' || type === 'chart')
+      parts.push(field('Min', w, 'min', 'num', {ph: type === 'chart' ? 'auto' : '0'}), field('Max', w, 'max', 'num', {ph: type === 'chart' ? 'auto' : '100'}));
+    if (type === 'bar') parts.push(field('Direction', w, 'dir', 'select', {options: ['right', 'up']}));
+    if (type === 'bar' || type === 'gauge') parts.push(el('label', {}, 'Levels', levels));
+    if (type === 'chart') parts.push(field('Seconds/point', w, 'period', 'int', {ph: '60'}),
+      field('Points', w, 'points', 'int', {ph: '60', tip: 'Points over the width, 2-128'}), field('Area', w, 'fill', 'check'));
+    if (type === 'rect') parts.push(field('Filled', w, 'fill', 'check', {def: true}), field('Radius', w, 'radius', 'int', {ph: '4'}));
+    parts.push(el('button', {class: 's r', title: 'Remove this widget', onclick: () => { s.widgets.splice(k, 1); changed(true); }}, '✕'));
+    box.append(el('div', {class: 'row widget'}, parts));
+  });
+  if (s.widgets.length < 6) box.append(el('button', {class: 's', title: 'Add a bar, gauge, chart or box (at most six)',
+    onclick: () => { s.widgets.push({type: 'bar', var: vars[0] || '', x: 0, y: Math.max(0, hw.rows - 1), w: hw.cols, h: 1});
+      changed(true); }}, '+ Widget'));
   return box;
 }
 
@@ -653,7 +836,9 @@ const TABS = {
             field('Image', ov, 'name', 'select', {options: (layout.images || []).concat(layout.glyphs || []).map(x => x.name)}),
             field('x', ov, 'x', 'int'), field('y', ov, 'y', 'int'),
             el('button', {class: 's r', title: 'Remove this image from the screen', onclick: () => { s.images.splice(k, 1); changed(true); }}, '✕'))),
-          s.images.length < 4 ? el('button', {class: 's', title: 'Put an image or glyph on this screen (at most four)', onclick: () => { s.images.push({name: (layout.images || layout.glyphs || [{}])[0]?.name || '', x: 0, y: 0}); changed(true); }}, '+ Image') : null);
+          s.images.length < 4 ? el('button', {class: 's', title: 'Put an image or glyph on this screen (at most four)', onclick: () => { s.images.push({name: (layout.images || layout.glyphs || [{}])[0]?.name || '', x: 0, y: 0}); changed(true); }}, '+ Image') : null,
+          el('div', {class: 'info'}, 'Widgets, under the text (column x, row y, from 0; size w x h in cells):'),
+          widgetsEditor(s));
       }
       p.append(item);
     });
@@ -876,6 +1061,7 @@ function tick() {
     e.screenNo = +what.slice(1) + 1;
     e.screenName = target.name;
     const frame = renderFrame(target, hw, t, e);
+    if (!isAlarm) frame.shapes = makeShapes(target, hw, target.color || $('d-color').value, e);
     let lit = true, on = true;
     if (isAlarm && (target.blink ?? 500)) {
       const ph = Math.floor(t / (target.blink ?? 500)) % 2 === 0;

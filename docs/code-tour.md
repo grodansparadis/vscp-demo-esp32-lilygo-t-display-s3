@@ -153,9 +153,13 @@ codes (`rows x cols`, codes 8–15 are the eight user glyphs) 25 times a
 second and gives it to `lcd.c`, as it would to a character LCD. `lcd.c`
 compares the frame with what the TFT shows and draws only the rows that
 changed: a strip of 16 lines at a time into a small buffer in internal RAM,
-sent with DMA while the next strip is drawn. A character is a bitmap from
-`font_data.c` with 16 grey levels, blended between the background and the
-text colour.
+sent with DMA while the next strip is drawn. In each strip the background
+is drawn first, then the shapes of the widgets (`lcd_write_shapes()`:
+rounded boxes, bars, arcs and charts, anti-aliased with signed distances),
+then the characters. A character is a bitmap from `font_data.c` with 16
+grey levels, blended onto what is under it in the row's colour.
+`display.c` makes the shapes from the widgets of the screen
+(`make_shapes()`) and takes the charts' points (`sample_charts()`).
 
 To change the fonts (another font, other sizes), change and run
 `tools/gen_font.py`; the firmware picks the largest size that fits a cell.

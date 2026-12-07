@@ -161,4 +161,59 @@ lcd_qr(const uint8_t *modules, int size);
 void
 lcd_refresh(void);
 
+// ----------------------------------------------------------------------------
+//                                  Graphics
+// ----------------------------------------------------------------------------
+//
+// Shapes are drawn under the characters, in an area of cells: bars, gauges,
+// charts and boxes. Text written over a shape is blended onto it, so a value
+// can stand in a gauge or on a bar.
+
+#define LCD_MAX_SHAPES   8   // On the display at a time
+#define LCD_CHART_POINTS 128 // Points of a chart
+#define LCD_CHART_NONE   255 // A point without a value
+
+typedef enum {
+  LCD_SHAPE_RECT = 0, // A box, filled or as a frame
+  LCD_SHAPE_BAR,      // A level bar
+  LCD_SHAPE_GAUGE,    // A 270° arc
+  LCD_SHAPE_CHART,    // A line or area graph
+} lcd_shape_type_t;
+
+#define LCD_SHAPE_FILL     0x01 // Rect: filled (else a frame). Chart: area under the line
+#define LCD_SHAPE_VERTICAL 0x02 // Bar: fills upwards (else to the right)
+#define LCD_SHAPE_VALID    0x04 // Bar, gauge: value is valid (else only the track is drawn)
+
+typedef struct {
+  uint8_t type;      // lcd_shape_type_t
+  uint8_t flags;     // LCD_SHAPE_...
+  uint8_t x, y;      // Top left cell
+  uint8_t w, h;      // Cells
+  uint8_t r, g, b;   // Colour
+  uint8_t radius;    // Rect: corner radius in pixels. Rect frame: also the line width is 2
+  uint16_t value;    // Bar, gauge: level 0-1000
+  uint8_t span;      // Chart: points over the width (2 - LCD_CHART_POINTS)
+  uint8_t npoints;   // Chart: points there are (at most span), the newest last, at the right edge
+  uint8_t points[LCD_CHART_POINTS]; // Chart: 0-254 bottom to top, LCD_CHART_NONE = no value
+} lcd_shape_t;
+
+/*!
+  Set the shapes to draw. Only the rows whose shapes changed are drawn again.
+
+  @param shapes The shapes, drawn in this order
+  @param n Number of shapes, 0 - LCD_MAX_SHAPES
+*/
+void
+lcd_write_shapes(const lcd_shape_t *shapes, int n);
+
+#define LCD_ROW_DEFAULT 0xFF000000 // Row colour: the display's text colour
+
+/*!
+  Set the text colour of each row.
+
+  @param colours rows values: 0xRRGGBB, or LCD_ROW_DEFAULT
+*/
+void
+lcd_row_colours(const uint32_t *colours);
+
 #endif

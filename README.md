@@ -16,7 +16,9 @@ with the data always coming as VSCP events.
   `{{time|%H:%M}}`, `{{door}}`, `{{event.zone}}`, `{{battery}}` … filled
   from measurements and any part of any event.
 - **Rolling text**, big digits, user glyphs, images and animations, a
-  colour per screen.
+  colour per screen and per row.
+- **Graphics** under the text: bars and gauges for a value, charts of a
+  value's history, boxes and frames.
 - **Alarms** that blink the display, started and cleared by events.
 - **Two buttons**: next and previous screen, acknowledge alarms; they send
   VSCP button events.

@@ -26,6 +26,7 @@
   Copyright (C) 2026 Ake Hedman, the VSCP project <info@vscp.org>
 */
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -99,11 +100,15 @@ static bool s_dirty[LCD_MAX_ROWS];
 static bool s_all_dirty;
 static bool s_on = true;
 
-// Colours (RGB565) and the font palette
+// Colours (RGB565)
 static uint8_t s_r = 255, s_g = 255, s_b = 255; // Colour at full brightness
 static uint16_t s_fg, s_bg;
-static uint16_t s_pal[16];
 static int s_duty = -1; // Backlight duty set
+
+// Shapes under the characters, and the text colour of each row
+static lcd_shape_t s_shapes[LCD_MAX_SHAPES];
+static int s_nshapes;
+static uint32_t s_rowc[LCD_MAX_ROWS] = { [0 ... LCD_MAX_ROWS - 1] = LCD_ROW_DEFAULT };
 
 // QR code (Wi-Fi setup) at the right of the screen
 static uint8_t s_qr[LCD_QR_MAX * LCD_QR_MAX];
@@ -120,7 +125,33 @@ rgb565(int r, int g, int b)
   return (uint16_t) (((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
 }
 
-// Text and background colour from the theme and the colour, and the palette
+// Mix colour c over d, a = 0 (d) - 255 (c)
+static inline uint16_t
+blend(uint16_t d, uint16_t c, int a)
+{
+  if (a >= 255) {
+    return c;
+  }
+  int dr = d >> 11, dg = (d >> 5) & 0x3f, db = d & 0x1f;
+  int cr = c >> 11, cg = (c >> 5) & 0x3f, cb = c & 0x1f;
+  dr += ((cr - dr) * a) / 255;
+  dg += ((cg - dg) * a) / 255;
+  db += ((cb - db) * a) / 255;
+  return (uint16_t) ((dr << 11) | (dg << 5) | db);
+}
+
+// Text colour of a row
+static uint16_t
+row_fg(int row)
+{
+  uint32_t c = s_rowc[row];
+  if (LCD_ROW_DEFAULT == c) {
+    return s_fg;
+  }
+  return rgb565((c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff);
+}
+
+// Text and background colour from the theme and the colour
 static void
 make_colours(void)
 {
@@ -131,14 +162,6 @@ make_colours(void)
   else {
     s_bg = 0;
     s_fg = rgb565(s_r, s_g, s_b);
-  }
-  int fr = (s_fg >> 11) & 0x1f, fg = (s_fg >> 5) & 0x3f, fb = s_fg & 0x1f;
-  int br = (s_bg >> 11) & 0x1f, bg = (s_bg >> 5) & 0x3f, bb = s_bg & 0x1f;
-  for (int a = 0; a < 16; a++) {
-    int r   = br + (fr - br) * a / 15;
-    int g   = bg + (fg - bg) * a / 15;
-    int b   = bb + (fb - bb) * a / 15;
-    s_pal[a] = (uint16_t) ((r << 11) | (g << 5) | b);
   }
 }
 
@@ -325,13 +348,10 @@ draw_cell(uint16_t *strip, int sy, int y0, int y1, int row, int col)
   const int cx = s_x0 + col * s_cell_w;
   const int cy = s_y0 + row * s_cell_h;
   uint8_t code = s_on ? s_cells[row * s_cfg.cols + col] : ' ';
+  uint16_t fg  = row_fg(row);
 
-  for (int y = y0; y < y1; y++) {
-    uint16_t *p = strip + (y - sy) * LCD_WIDTH + cx;
-    for (int x = 0; x < s_cell_w; x++) {
-      p[x] = s_bg;
-    }
-  }
+  // The strip has the background and the shapes already: the character is
+  // drawn over them
 
   // The full block (code 0x7F, █) is drawn as a glyph with all dots set,
   // as on a character LCD, so it matches the bars of the big digits
@@ -357,7 +377,7 @@ draw_cell(uint16_t *strip, int sy, int y0, int y1, int row, int col)
         int dx = x * 5 / s_cell_w;
         if ((bits >> (4 - dx)) & 1) {
           if (!(gap && ((x + 1) * 5 / s_cell_w != dx))) {
-            p[x] = s_fg;
+            p[x] = fg;
           }
         }
       }
@@ -390,8 +410,266 @@ draw_cell(uint16_t *strip, int sy, int y0, int y1, int row, int col)
       uint8_t b = bits[idx >> 1];
       uint8_t a = (idx & 1) ? (b & 0x0f) : (b >> 4);
       if (a) {
-        p[x] = s_pal[a];
+        p[x] = blend(p[x], fg, a * 17); // 16 grey levels, onto what is there
       }
+    }
+  }
+}
+
+// ----------------------------------------------------------------------------
+//                                  Shapes
+// ----------------------------------------------------------------------------
+
+static inline float
+clamp01(float v)
+{
+  return (v < 0.0f) ? 0.0f : (v > 1.0f) ? 1.0f : v;
+}
+
+static inline void
+put_px(uint16_t *p, uint16_t c, float cov)
+{
+  if (cov > 0.004f) {
+    *p = blend(*p, c, (int) (cov * 255.0f + 0.5f));
+  }
+}
+
+// Signed distance from the pixel centre (px, py) to a rounded rectangle
+// with centre (cx, cy), half sizes hw, hh and corner radius r
+static float
+sd_rrect(float px, float py, float cx, float cy, float hw, float hh, float r)
+{
+  float qx = fabsf(px - cx) - (hw - r);
+  float qy = fabsf(py - cy) - (hh - r);
+  float ox = fmaxf(qx, 0.0f), oy = fmaxf(qy, 0.0f);
+  return sqrtf(ox * ox + oy * oy) + fminf(fmaxf(qx, qy), 0.0f) - r;
+}
+
+// A rounded rectangle (x0, y0)-(x1, y1) in pixels, only left of clip_x (bars)
+static void
+fill_rrect(uint16_t *strip, int sy, int ey, float x0, float y0, float x1, float y1, float r, float clip_x, uint16_t c,
+           float stroke)
+{
+  float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, hw = (x1 - x0) / 2, hh = (y1 - y0) / 2;
+  if (r > hw) {
+    r = hw;
+  }
+  if (r > hh) {
+    r = hh;
+  }
+  int ya = (int) y0, yb = (int) ceilf(y1);
+  for (int y = (ya > sy) ? ya : sy; (y < yb) && (y < ey); y++) {
+    uint16_t *p = strip + (y - sy) * LCD_WIDTH;
+    for (int x = (int) x0; (x < (int) ceilf(x1)) && (x < LCD_WIDTH); x++) {
+      float d   = sd_rrect(x + 0.5f, y + 0.5f, cx, cy, hw, hh, r);
+      float cov = clamp01(0.5f - d);
+      if (stroke > 0) {
+        cov -= clamp01(0.5f - (d + stroke));
+      }
+      cov *= clamp01(clip_x - x); // The end of a bar, with a soft edge
+      put_px(&p[x], c, cov);
+    }
+  }
+}
+
+// Track colour of bars and gauges: the colour, dimmed towards the background
+static uint16_t
+dim(uint16_t c, int a)
+{
+  return blend(s_bg, c, a);
+}
+
+static void
+draw_bar(uint16_t *strip, int sy, int ey, const lcd_shape_t *sh, int px0, int py0, int pw, int ph, uint16_t c)
+{
+  const float m = 2.0f; // Margin to the cell edges
+  float x0 = px0 + m, y0 = py0 + m, x1 = px0 + pw - m, y1 = py0 + ph - m;
+  float thick = (sh->flags & LCD_SHAPE_VERTICAL) ? (x1 - x0) : (y1 - y0);
+  float r     = fminf(thick / 2, 6.0f);
+  fill_rrect(strip, sy, ey, x0, y0, x1, y1, r, LCD_WIDTH, dim(c, 60), 0);
+  if (!(sh->flags & LCD_SHAPE_VALID)) {
+    return;
+  }
+  float v = sh->value / 1000.0f;
+  if (sh->flags & LCD_SHAPE_VERTICAL) {
+    // Upwards: the part below the level
+    float top = y1 - (y1 - y0) * v;
+    int from  = (int) top;
+    if (from < sy) {
+      from = sy;
+    }
+    // Draw it in the lines from the level down, with a soft top edge
+    for (int y = from; (y < ey) && (y < (int) ceilf(y1)); y++) {
+      float k     = clamp01(y + 1 - top);
+      uint16_t *p = strip + (y - sy) * LCD_WIDTH;
+      for (int x = (int) x0; x < (int) ceilf(x1); x++) {
+        float d = sd_rrect(x + 0.5f, y + 0.5f, (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2, r);
+        put_px(&p[x], c, clamp01(0.5f - d) * k);
+      }
+    }
+  }
+  else {
+    fill_rrect(strip, sy, ey, x0, y0, x1, y1, r, x0 + (x1 - x0) * v, c, 0);
+  }
+}
+
+// A 270° arc, open at the bottom
+static void
+draw_gauge(uint16_t *strip, int sy, int ey, const lcd_shape_t *sh, int px0, int py0, int pw, int ph, uint16_t c)
+{
+  const float A0 = -2.35619f, A1 = 2.35619f; // -135° to 135°, 0 at the top, clockwise
+  float rad      = fminf(pw, ph) / 2.0f - 1.0f;
+  float t        = fmaxf(3.0f, rad * 0.2f); // Ring width
+  float rm       = rad - t / 2;             // Middle of the ring
+  float cx       = px0 + pw / 2.0f;
+  float cy       = py0 + ph / 2.0f + rad * 0.08f; // A little down: the opening is at the bottom
+  bool valid     = (sh->flags & LCD_SHAPE_VALID) != 0;
+  float av       = A0 + (A1 - A0) * (sh->value / 1000.0f);
+  uint16_t track = dim(c, 60);
+  // The ends of the arcs, for the round caps
+  float e0x = cx + rm * sinf(A0), e0y = cy - rm * cosf(A0);
+  float e1x = cx + rm * sinf(A1), e1y = cy - rm * cosf(A1);
+  float evx = cx + rm * sinf(av), evy = cy - rm * cosf(av);
+
+  int ya = (int) (cy - rad - 1), yb = (int) ceilf(cy + rad + 1);
+  for (int y = (ya > sy) ? ya : sy; (y < yb) && (y < ey); y++) {
+    if ((y < py0) || (y >= py0 + ph)) {
+      continue;
+    }
+    uint16_t *p = strip + (y - sy) * LCD_WIDTH;
+    float dy    = y + 0.5f - cy;
+    for (int x = px0; x < px0 + pw; x++) {
+      float dx   = x + 0.5f - cx;
+      float d    = sqrtf(dx * dx + dy * dy);
+      float ring = clamp01(0.5f - (fabsf(d - rm) - t / 2));
+      float ang  = atan2f(dx, -dy);
+      float in0  = clamp01((ang - A0) * d + 0.5f);
+      float cap0 = clamp01(0.5f - (hypotf(x + 0.5f - e0x, y + 0.5f - e0y) - t / 2));
+      float tr   = fmaxf(ring * in0 * clamp01((A1 - ang) * d + 0.5f), fmaxf(cap0, clamp01(0.5f - (hypotf(x + 0.5f - e1x, y + 0.5f - e1y) - t / 2))));
+      if (tr <= 0.0f) {
+        continue;
+      }
+      put_px(&p[x], track, tr);
+      if (valid) {
+        float capv = clamp01(0.5f - (hypotf(x + 0.5f - evx, y + 0.5f - evy) - t / 2));
+        put_px(&p[x], c, fmaxf(ring * in0 * clamp01((av - ang) * d + 0.5f), fmaxf(cap0, capv)));
+      }
+    }
+  }
+}
+
+// Height (pixels from the top) of a chart at column i of n columns, or -1
+static float
+chart_y(const lcd_shape_t *sh, int i, int ncols, float top, float height)
+{
+  if ((sh->npoints < 1) || (i < 0) || (i >= ncols)) {
+    return -1;
+  }
+  // The newest point at the right edge, span points over the width
+  int span  = (sh->span < 2) ? 2 : sh->span;
+  float pos = (float) i * (span - 1) / (ncols > 1 ? ncols - 1 : 1);
+  pos -= span - sh->npoints; // Points not yet there are at the left
+  if (pos < 0) {
+    return -1;
+  }
+  int j   = (int) pos;
+  float f = pos - j;
+  int a   = sh->points[j];
+  int b   = (j + 1 < sh->npoints) ? sh->points[j + 1] : a;
+  float v;
+  if ((LCD_CHART_NONE == a) || (LCD_CHART_NONE == b)) {
+    int k = (f < 0.5f) ? a : b;
+    if (LCD_CHART_NONE == k) {
+      return -1;
+    }
+    v = k;
+  }
+  else {
+    v = a + (b - a) * f;
+  }
+  return top + height - v * height / 254.0f;
+}
+
+static void
+draw_chart(uint16_t *strip, int sy, int ey, const lcd_shape_t *sh, int px0, int py0, int pw, int ph, uint16_t c)
+{
+  const float lw = 1.2f; // Half the line width
+  float top      = py0 + 3.0f;
+  float height   = ph - 7.0f;
+  int x0         = px0 + 1;
+  int ncols      = pw - 2;
+  uint16_t grid  = dim(c, 45);
+  uint16_t area  = dim(c, 80);
+
+  for (int i = 0; i < ncols; i++) {
+    int x   = x0 + i;
+    float y = chart_y(sh, i, ncols, top, height);
+    // Line segment of this column: half way to the neighbours
+    float yl = chart_y(sh, i - 1, ncols, top, height);
+    float yr = chart_y(sh, i + 1, ncols, top, height);
+    float lo = y, hi = y;
+    if (y >= 0) {
+      if (yl >= 0) {
+        lo = fminf(lo, (y + yl) / 2);
+        hi = fmaxf(hi, (y + yl) / 2);
+      }
+      if (yr >= 0) {
+        lo = fminf(lo, (y + yr) / 2);
+        hi = fmaxf(hi, (y + yr) / 2);
+      }
+    }
+    for (int py = (sy > py0) ? sy : py0; (py < ey) && (py < py0 + ph); py++) {
+      uint16_t *p = strip + (py - sy) * LCD_WIDTH + x;
+      float fy    = py + 0.5f;
+      // Grid: dotted lines at a quarter, half and three quarters
+      for (int q = 1; q < 4; q++) {
+        if (((int) (top + height * q / 4) == py) && (0 == (x & 3))) {
+          *p = grid;
+        }
+      }
+      if (y < 0) {
+        continue;
+      }
+      if ((sh->flags & LCD_SHAPE_FILL) && (fy > y) && (fy <= top + height + 1)) {
+        *p = blend(*p, area, 200);
+      }
+      // Distance to the segment, for a soft line
+      float d = (fy < lo) ? lo - fy : (fy > hi) ? fy - hi : 0.0f;
+      put_px(p, c, clamp01(lw + 0.5f - d));
+    }
+  }
+}
+
+// Draw the shapes that have lines in sy..ey-1
+static void
+draw_shapes(uint16_t *strip, int sy, int ey)
+{
+  for (int i = 0; i < s_nshapes; i++) {
+    const lcd_shape_t *sh = &s_shapes[i];
+    int px0               = s_x0 + sh->x * s_cell_w;
+    int py0               = s_y0 + sh->y * s_cell_h;
+    int pw                = sh->w * s_cell_w;
+    int ph                = sh->h * s_cell_h;
+    if ((py0 >= ey) || (py0 + ph <= sy) || (pw < 4) || (ph < 4)) {
+      continue;
+    }
+    uint16_t c = rgb565(sh->r, sh->g, sh->b);
+    switch (sh->type) {
+      case LCD_SHAPE_RECT:
+        fill_rrect(strip, sy, ey, px0, py0, px0 + pw, py0 + ph, sh->radius, LCD_WIDTH, c,
+                   (sh->flags & LCD_SHAPE_FILL) ? 0.0f : 2.0f);
+        break;
+      case LCD_SHAPE_BAR:
+        draw_bar(strip, sy, ey, sh, px0, py0, pw, ph, c);
+        break;
+      case LCD_SHAPE_GAUGE:
+        draw_gauge(strip, sy, ey, sh, px0, py0, pw, ph, c);
+        break;
+      case LCD_SHAPE_CHART:
+        draw_chart(strip, sy, ey, sh, px0, py0, pw, ph, c);
+        break;
+      default:
+        break;
     }
   }
 }
@@ -427,9 +705,12 @@ send_lines(int y0, int y1)
     uint16_t *strip = s_strip[k];
     k               = !k;
 
-    // Background, then the cells that have lines in the strip
+    // Background, the shapes, then the cells that have lines in the strip
     for (int i = 0; i < (ey - sy) * LCD_WIDTH; i++) {
       strip[i] = s_bg;
+    }
+    if (s_on) {
+      draw_shapes(strip, sy, ey);
     }
     int r0 = (sy - s_y0) / s_cell_h;
     int r1 = (ey - 1 - s_y0) / s_cell_h;
@@ -654,4 +935,49 @@ void
 lcd_refresh(void)
 {
   s_all_dirty = true;
+}
+
+// Mark the rows a shape covers to be drawn again
+static void
+dirty_shape(const lcd_shape_t *sh)
+{
+  for (int r = sh->y; (r < sh->y + sh->h) && (r < s_cfg.rows); r++) {
+    s_dirty[r] = true;
+  }
+}
+
+void
+lcd_write_shapes(const lcd_shape_t *shapes, int n)
+{
+  if (n > LCD_MAX_SHAPES) {
+    n = LCD_MAX_SHAPES;
+  }
+  if (n < 0) {
+    n = 0;
+  }
+  for (int i = 0; (i < n) || (i < s_nshapes); i++) {
+    bool same = (i < n) && (i < s_nshapes) && (0 == memcmp(&shapes[i], &s_shapes[i], sizeof(lcd_shape_t)));
+    if (same) {
+      continue;
+    }
+    if (i < s_nshapes) {
+      dirty_shape(&s_shapes[i]); // Where it was
+    }
+    if (i < n) {
+      dirty_shape(&shapes[i]); // Where it is now
+    }
+  }
+  memcpy(s_shapes, shapes, n * sizeof(lcd_shape_t));
+  s_nshapes = n;
+}
+
+void
+lcd_row_colours(const uint32_t *colours)
+{
+  for (int r = 0; r < s_cfg.rows; r++) {
+    if (colours[r] != s_rowc[r]) {
+      s_rowc[r]  = colours[r];
+      s_dirty[r] = true;
+    }
+  }
 }

@@ -42,6 +42,94 @@
   const ctx = canvas.getContext('2d');
   let state = null;
 
+  // Draw the shapes (bars, gauges, charts, boxes) as lcd.c does. g: the grid
+  // {x0, y0, cw, ch}; bg: background [r, g, b]; k: brightness 0-1
+  function drawShapes(ctx, shapes, g, bg, k) {
+    const hex = c => { const n = parseInt((c || '#ffffff').slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+    const mix = (a, b, f) => a.map((v, i) => v + (b[i] - v) * f);
+    const css = c => 'rgb(' + c.map(v => Math.round(v * k)).join(',') + ')';
+    for (const s of shapes || []) {
+      const c = hex(s.color), px = g.x0 + s.x * g.cw, py = g.y0 + s.y * g.ch, pw = s.w * g.cw, ph = s.h * g.ch;
+      if (pw < 4 || ph < 4) continue;
+      ctx.save();
+      if (s.type === 'rect') {
+        ctx.beginPath();
+        if (s.fill) { ctx.roundRect(px, py, pw, ph, Math.min(s.radius ?? 4, pw / 2, ph / 2)); ctx.fillStyle = css(c); ctx.fill(); }
+        else { ctx.roundRect(px + 1, py + 1, pw - 2, ph - 2, Math.max(0, Math.min((s.radius ?? 4) - 1, pw / 2, ph / 2))); ctx.lineWidth = 2; ctx.strokeStyle = css(c); ctx.stroke(); }
+      } else if (s.type === 'bar') {
+        const x0 = px + 2, y0 = py + 2, w = pw - 4, h = ph - 4;
+        const r = Math.min((s.up ? w : h) / 2, 6);
+        ctx.beginPath();
+        ctx.roundRect(x0, y0, w, h, r);
+        ctx.fillStyle = css(mix(bg, c, 60 / 255));
+        ctx.fill();
+        if (s.value !== undefined) {
+          ctx.clip();
+          ctx.fillStyle = css(c);
+          if (s.up) ctx.fillRect(x0, y0 + h * (1 - s.value), w, h * s.value);
+          else ctx.fillRect(x0, y0, w * s.value, h);
+        }
+      } else if (s.type === 'gauge') {
+        const rad = Math.min(pw, ph) / 2 - 1, t = Math.max(3, rad * 0.2), rm = rad - t / 2;
+        const cx = px + pw / 2, cy = py + ph / 2 + rad * 0.08;
+        const a0 = -1.25 * Math.PI, a1 = 0.25 * Math.PI; // -135° to 135° from the top
+        ctx.beginPath();
+        ctx.rect(px, py, pw, ph);
+        ctx.clip();
+        ctx.lineWidth = t;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(cx, cy, rm, a0, a1);
+        ctx.strokeStyle = css(mix(bg, c, 60 / 255));
+        ctx.stroke();
+        if (s.value !== undefined) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, rm, a0, a0 + (a1 - a0) * s.value);
+          ctx.strokeStyle = css(c);
+          ctx.stroke();
+        }
+      } else if (s.type === 'chart') {
+        const top = py + 3, height = ph - 7, x0 = px + 1, ncols = pw - 2;
+        const span = Math.max(2, s.span || 60), pts = s.points || [], off = span - pts.length;
+        ctx.beginPath();
+        ctx.rect(px, py, pw, ph);
+        ctx.clip();
+        ctx.fillStyle = css(mix(bg, c, 45 / 255));
+        for (let q = 1; q < 4; q++) {
+          const y = Math.floor(top + height * q / 4);
+          for (let x = x0; x < x0 + ncols; x++) if ((x & 3) === 0) ctx.fillRect(x, y, 1, 1);
+        }
+        // Runs of points with values
+        const runs = [];
+        let run = [];
+        pts.forEach((v, i) => {
+          if (v === null || v === undefined) { if (run.length) runs.push(run); run = []; return; }
+          run.push([x0 + 0.5 + (i + off) * (ncols - 1) / (span - 1), top + height - v * height]);
+        });
+        if (run.length) runs.push(run);
+        for (const r of runs) {
+          if (s.fill) {
+            ctx.beginPath();
+            ctx.moveTo(r[0][0], top + height + 1);
+            r.forEach(p => ctx.lineTo(p[0], p[1]));
+            ctx.lineTo(r[r.length - 1][0], top + height + 1);
+            ctx.closePath();
+            ctx.fillStyle = css(mix(bg, mix(bg, c, 80 / 255), 200 / 255));
+            ctx.fill();
+          }
+          ctx.beginPath();
+          r.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+          if (r.length === 1) ctx.lineTo(r[0][0] + 0.5, r[0][1]);
+          ctx.lineWidth = 2.4;
+          ctx.lineJoin = 'round';
+          ctx.strokeStyle = css(c);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
   // Draw the display as the TFT does (lcd.c): 320 x 170 pixels in cells,
   // characters in the device's font size, user glyphs (U+E000 + n) as 5 x 8
   // dots over the cell, the colour as text (theme dark) or background (lcd)
@@ -64,12 +152,14 @@
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
     if (!s.on) return;
-    ctx.fillStyle = fg;
+    drawShapes(ctx, s.shapes, {x0, y0, cw, ch}, lcd ? rgb : [0, 0, 0], bright);
     ctx.font = 'bold ' + f.size + 'px "DejaVu Sans Mono", Menlo, Consolas, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     const gap = s.dots && cw >= 15 && ch >= 24;
     for (let r = 0; r < s.rows; r++) {
+      const rc = (s.rowColors || [])[r];
+      ctx.fillStyle = rc ? 'rgb(' + [1, 3, 5].map(i => Math.round(parseInt(rc.substr(i, 2), 16) * bright)).join(',') + ')' : fg;
       const chars = Array.from(s.lines[r] || '');
       for (let c = 0; c < s.cols; c++) {
         const x = x0 + c * cw, y = y0 + r * ch;

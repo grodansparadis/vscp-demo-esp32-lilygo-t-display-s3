@@ -77,6 +77,8 @@ extern const char default_layout_json_start[] asm("_binary_default_layout_json_s
 #define MAX_ALARMS    8
 #define MAX_PARAMS    16
 #define MAX_OVERLAYS  4
+#define MAX_WIDGETS   6 // Per screen (at most LCD_MAX_SHAPES)
+#define MAX_LEVELS    4 // Colour levels of a bar or gauge
 #define MAX_MAP       8
 #define MAX_FRAMES    8
 #define NAME_LEN      16
@@ -197,8 +199,37 @@ typedef struct {
   char *text[LCD_MAX_ROWS];
   uint8_t align[LCD_MAX_ROWS];
   uint8_t scroll[LCD_MAX_ROWS];
+  uint32_t color[LCD_MAX_ROWS]; // Text colour 0xRRGGBB, or LCD_ROW_DEFAULT
   uint8_t n;
 } lines_t;
+
+// Graphics on a screen (lcd.h shapes), in an area of cells
+typedef enum { WT_RECT = 0, WT_BAR, WT_GAUGE, WT_CHART } widget_type_t;
+static const char *const s_widget_names[] = { "rect", "bar", "gauge", "chart" };
+
+typedef struct {
+  uint8_t type; // widget_type_t
+  uint8_t x, y, w, h;
+  int8_t var; // Variable, -1 none
+  bool has_color;
+  uint8_t r, g, b;
+  bool fill;      // Rect: filled. Chart: area under the line
+  bool vertical;  // Bar: upwards
+  uint8_t radius; // Rect
+  bool has_min, has_max;
+  double min, max;
+  uint8_t nlevels;
+  struct {
+    double from;
+    uint8_t r, g, b;
+  } levels[MAX_LEVELS];
+  // Chart: one point a period, points over the width
+  uint32_t period_s;
+  uint8_t points;
+  float *hist; // points - 1 values (NAN = no value), the newest last
+  uint8_t nhist;
+  int64_t last_sample;
+} widget_t;
 
 typedef struct {
   uint8_t img;
@@ -217,7 +248,9 @@ typedef struct {
   lines_t lines;
   uint8_t noverlays;
   overlay_t ov[MAX_OVERLAYS];
-  uint32_t uses; // Bit per variable the templates use
+  uint8_t nwidgets;
+  widget_t widgets[MAX_WIDGETS];
+  uint32_t uses; // Bit per variable the templates and widgets use
 } screen_t;
 
 typedef struct {
@@ -321,6 +354,9 @@ static struct {
 
   // Frame
   uint8_t cells[LCD_MAX_ROWS * LCD_MAX_COLS];
+  uint32_t rowc[LCD_MAX_ROWS]; // Text colour of the rows
+  lcd_shape_t shapes[LCD_MAX_SHAPES];
+  uint8_t nshapes;
   uint8_t glyphs[LCD_GLYPHS][8];
   uint8_t nglyphs;
   bool lcd_on;
@@ -1412,10 +1448,12 @@ render_lines(const lines_t *lines, bool big, const alarm_t *alarm, int64_t t)
   if (big && (s_hw.lcd.rows >= 2) && (lines->n > 0)) {
     expand(text, sizeof(text), lines->text[0], alarm);
     render_big(0, text, lines->align[0], t);
-    row = 2;
-    li  = 1;
+    s.rowc[0] = s.rowc[1] = lines->color[0];
+    row                   = 2;
+    li                    = 1;
   }
   for (; (row < s_hw.lcd.rows) && (li < lines->n); row++, li++) {
+    s.rowc[row] = lines->color[li];
     expand(text, sizeof(text), lines->text[li], alarm);
     render_row(row, text, lines->align[li], lines->scroll[li], t);
   }
@@ -1547,6 +1585,168 @@ active_alarm(void)
   return NULL;
 }
 
+// ----------------------------------------------------------------------------
+//                                 Widgets
+// ----------------------------------------------------------------------------
+
+// The value of a widget's variable, if it has a fresh one
+static bool
+widget_value(const widget_t *w, int64_t now, double *v)
+{
+  if (w->var < 0) {
+    return false;
+  }
+  const var_t *var = &s_layout->vars[w->var];
+  if (!var_fresh(var, now) || isnan(var->value)) {
+    return false;
+  }
+  *v = var->value;
+  return true;
+}
+
+// Charts take a point every period, whatever screen is shown
+static void
+sample_charts(int64_t now)
+{
+  for (int i = 0; i < s_layout->nscreens; i++) {
+    screen_t *sc = &s_layout->screens[i];
+    for (int k = 0; k < sc->nwidgets; k++) {
+      widget_t *w = &sc->widgets[k];
+      if ((WT_CHART != w->type) || (w->last_sample && ((now - w->last_sample) < (int64_t) w->period_s * 1000))) {
+        continue;
+      }
+      double v;
+      bool ok = widget_value(w, now, &v);
+      if (!ok && (0 == w->nhist)) {
+        continue; // The chart starts with the first value
+      }
+      w->last_sample = now;
+      int cap        = w->points - 1; // The last point is the live value
+      if (cap < 1) {
+        continue;
+      }
+      if (w->nhist >= cap) {
+        memmove(w->hist, w->hist + 1, (cap - 1) * sizeof(float));
+      }
+      else {
+        w->nhist++;
+      }
+      w->hist[w->nhist - 1] = ok ? (float) v : NAN;
+    }
+  }
+}
+
+// The shapes of a screen's widgets. r, g, b: the colour of the screen
+static void
+make_shapes(const screen_t *sc, int64_t now, uint8_t r, uint8_t g, uint8_t b)
+{
+  // Default colour of a widget: as the text (the colour at full brightness;
+  // in the LCD theme dark, as the text)
+  uint8_t max = r > g ? (r > b ? r : b) : (g > b ? g : b);
+  if (0 == max) {
+    r = g = b = max = 255;
+  }
+  uint8_t dr = r * 255 / max, dg = g * 255 / max, db = b * 255 / max;
+  if (LCD_THEME_LCD == s_hw.lcd.theme) {
+    dr /= 8;
+    dg /= 8;
+    db /= 8;
+  }
+
+  for (int i = 0; (i < sc->nwidgets) && (s.nshapes < LCD_MAX_SHAPES); i++) {
+    const widget_t *w = &sc->widgets[i];
+    if ((w->x >= s_hw.lcd.cols) || (w->y >= s_hw.lcd.rows)) {
+      continue;
+    }
+    lcd_shape_t *sh = &s.shapes[s.nshapes++];
+    memset(sh, 0, sizeof(*sh));
+    sh->type = w->type; // The same order as lcd_shape_type_t
+    sh->x    = w->x;
+    sh->y    = w->y;
+    sh->w    = (w->x + w->w > s_hw.lcd.cols) ? s_hw.lcd.cols - w->x : w->w;
+    sh->h    = (w->y + w->h > s_hw.lcd.rows) ? s_hw.lcd.rows - w->y : w->h;
+
+    double v = 0;
+    bool ok  = widget_value(w, now, &v);
+    sh->r    = w->has_color ? w->r : dr;
+    sh->g    = w->has_color ? w->g : dg;
+    sh->b    = w->has_color ? w->b : db;
+    for (int k = 0; ok && (k < w->nlevels); k++) {
+      if (v >= w->levels[k].from) {
+        sh->r = w->levels[k].r;
+        sh->g = w->levels[k].g;
+        sh->b = w->levels[k].b;
+      }
+    }
+
+    switch (w->type) {
+      case WT_RECT:
+        sh->flags  = w->fill ? LCD_SHAPE_FILL : 0;
+        sh->radius = w->radius;
+        break;
+
+      case WT_BAR:
+      case WT_GAUGE: {
+        double f = (w->max > w->min) ? (v - w->min) / (w->max - w->min) : 0;
+        f        = (f < 0) ? 0 : (f > 1) ? 1 : f;
+        sh->value = (uint16_t) (f * 1000 + 0.5);
+        sh->flags = (ok ? LCD_SHAPE_VALID : 0) | (w->vertical ? LCD_SHAPE_VERTICAL : 0);
+        break;
+      }
+
+      case WT_CHART: {
+        sh->flags = w->fill ? LCD_SHAPE_FILL : 0;
+        sh->span  = w->points;
+        // The history and the live value
+        static float pts[LCD_CHART_POINTS]; // Only the display task makes shapes
+        int n = 0;
+        for (int k = 0; k < w->nhist; k++) {
+          pts[n++] = w->hist[k];
+        }
+        if (ok || n) {
+          pts[n++] = ok ? (float) v : NAN;
+        }
+        // The range: fixed, or from the values
+        float lo = INFINITY, hi = -INFINITY;
+        for (int k = 0; k < n; k++) {
+          if (!isnan(pts[k])) {
+            lo = fminf(lo, pts[k]);
+            hi = fmaxf(hi, pts[k]);
+          }
+        }
+        if (lo > hi) {
+          lo = 0;
+          hi = 1;
+        }
+        float pad = (hi - lo) * 0.1f;
+        if (pad < 0.5f) {
+          pad = 0.5f;
+        }
+        lo = w->has_min ? (float) w->min : lo - pad;
+        hi = w->has_max ? (float) w->max : hi + pad;
+        if (!(hi > lo)) {
+          hi = lo + 1;
+        }
+        sh->npoints = n;
+        for (int k = 0; k < n; k++) {
+          if (isnan(pts[k])) {
+            sh->points[k] = LCD_CHART_NONE;
+          }
+          else {
+            float f       = (pts[k] - lo) / (hi - lo);
+            f             = (f < 0) ? 0 : (f > 1) ? 1 : f;
+            sh->points[k] = (uint8_t) (f * 254 + 0.5f);
+          }
+        }
+        break;
+      }
+
+      default:
+        break;
+    }
+  }
+}
+
 static uint8_t
 scale(uint8_t c)
 {
@@ -1559,6 +1759,10 @@ render_frame(int64_t now)
 {
   memset(s.cells, ' ', sizeof(s.cells));
   s.nglyphs = 0;
+  s.nshapes = 0;
+  for (int i = 0; i < LCD_MAX_ROWS; i++) {
+    s.rowc[i] = LCD_ROW_DEFAULT;
+  }
 
   bool blink_bl = true;
   bool blink_on = true;
@@ -1625,6 +1829,7 @@ render_frame(int64_t now)
         g = sc->g;
         b = sc->b;
       }
+      make_shapes(sc, now, r, g, b);
     }
     else {
       render_fallback(now);
@@ -1986,6 +2191,7 @@ parse_lines(const cJSON *arr, lines_t *lines, const char *what, const char *name
     const char *text = NULL;
     const char *al   = "left";
     const char *sc   = "auto";
+    const char *col  = "";
     if (cJSON_IsString(l)) {
       text = l->valuestring;
     }
@@ -1993,6 +2199,7 @@ parse_lines(const cJSON *arr, lines_t *lines, const char *what, const char *name
       text = jstr(l, "text", "");
       al   = jstr(l, "align", "left");
       sc   = jstr(l, "scroll", "auto");
+      col  = jstr(l, "color", "");
     }
     else {
       FAIL("%s '%s': a line is a text or an object", what, name);
@@ -2004,6 +2211,8 @@ parse_lines(const cJSON *arr, lines_t *lines, const char *what, const char *name
     lines->text[i]     = strdup(text);
     lines->align[i]    = (0 == strcmp(al, "center")) ? ALIGN_CENTER : (0 == strcmp(al, "right")) ? ALIGN_RIGHT : ALIGN_LEFT;
     lines->scroll[i]   = (0 == strcmp(sc, "off")) ? SCROLL_OFF : (0 == strcmp(sc, "always")) ? SCROLL_ALWAYS : SCROLL_AUTO;
+    uint8_t cr, cg, cb;
+    lines->color[i] = parse_color(col, &cr, &cg, &cb) ? (((uint32_t) cr << 16) | ((uint32_t) cg << 8) | cb) : LCD_ROW_DEFAULT;
     if (NULL == lines->text[i]) {
       FAIL("Out of memory");
     }
@@ -2080,6 +2289,84 @@ parse_image(const cJSON *o, image_t *im, bool glyph, int i, char *err, size_t er
   return parse_bitmap(bits, im, 0, err, errsize);
 }
 
+static int
+name_index(const char *const *names, int n, const char *name, int def);
+
+// A widget of a screen
+static bool
+parse_widget(const cJSON *o, const layout_t *lay, widget_t *w, const char *screen, int no, char *err, size_t errsize)
+{
+  memset(w, 0, sizeof(*w));
+  w->var        = -1;
+  const char *t = jstr(o, "type", "");
+  int type      = name_index(s_widget_names, sizeof(s_widget_names) / sizeof(s_widget_names[0]), t, -1);
+  if (type < 0) {
+    FAIL("Screen '%s', widget %d: type must be rect, bar, gauge or chart", screen, no);
+  }
+  w->type = type;
+  int x = jint(o, "x", 0), y = jint(o, "y", 0), wi = jint(o, "w", 1), h = jint(o, "h", 1);
+  if ((x < 0) || (y < 0) || (wi < 1) || (h < 1) || (x + wi > LCD_MAX_COLS) || (y + h > LCD_MAX_ROWS)) {
+    FAIL("Screen '%s', widget %d: x, y, w, h must be within %dx%d cells", screen, no, LCD_MAX_COLS, LCD_MAX_ROWS);
+  }
+  w->x = x;
+  w->y = y;
+  w->w = wi;
+  w->h = h;
+  w->has_color = parse_color(jstr(o, "color", ""), &w->r, &w->g, &w->b);
+  w->fill      = jbool(o, "fill", WT_RECT == type);
+  w->vertical  = (0 == strcmp(jstr(o, "dir", "right"), "up"));
+  int rad      = jint(o, "radius", 4);
+  w->radius    = (rad < 0) ? 0 : (rad > 40) ? 40 : rad;
+  const cJSON *mn = cJSON_GetObjectItemCaseSensitive(o, "min");
+  const cJSON *mx = cJSON_GetObjectItemCaseSensitive(o, "max");
+  w->has_min      = cJSON_IsNumber(mn);
+  w->has_max      = cJSON_IsNumber(mx);
+  w->min          = w->has_min ? mn->valuedouble : 0;
+  w->max          = w->has_max ? mx->valuedouble : 100;
+  if (w->has_min && w->has_max && !(w->max > w->min)) {
+    FAIL("Screen '%s', widget %d: max must be more than min", screen, no);
+  }
+  if (WT_RECT != type) {
+    const char *vn = jstr(o, "var", "");
+    for (int k = 0; k < lay->nvars; k++) {
+      if (0 == strcmp(lay->vars[k].name, vn)) {
+        w->var = k;
+      }
+    }
+    if (w->var < 0) {
+      FAIL("Screen '%s', widget %d: no variable '%s'", screen, no, vn);
+    }
+  }
+  const cJSON *lv = cJSON_GetObjectItemCaseSensitive(o, "levels");
+  const cJSON *l;
+  cJSON_ArrayForEach(l, lv)
+  {
+    if (w->nlevels >= MAX_LEVELS) {
+      FAIL("Screen '%s', widget %d: at most %d levels", screen, no, MAX_LEVELS);
+    }
+    if (!parse_color(jstr(l, "color", ""), &w->levels[w->nlevels].r, &w->levels[w->nlevels].g,
+                     &w->levels[w->nlevels].b)) {
+      FAIL("Screen '%s', widget %d: a level needs a colour #rrggbb", screen, no);
+    }
+    w->levels[w->nlevels].from = jnum(l, "from", 0);
+    w->nlevels++;
+  }
+  if (WT_CHART == type) {
+    int period = jint(o, "period", 60);
+    int points = jint(o, "points", 60);
+    if ((period < 1) || (period > 86400) || (points < 2) || (points > LCD_CHART_POINTS)) {
+      FAIL("Screen '%s', widget %d: period 1-86400 s, points 2-%d", screen, no, LCD_CHART_POINTS);
+    }
+    w->period_s = period;
+    w->points   = points;
+    w->hist     = heap_caps_calloc(points, sizeof(float), MALLOC_CAP_DEFAULT);
+    if (NULL == w->hist) {
+      FAIL("Out of memory");
+    }
+  }
+  return true;
+}
+
 static void
 layout_free(layout_t *lay)
 {
@@ -2092,6 +2379,9 @@ layout_free(layout_t *lay)
   for (int i = 0; i < lay->nscreens; i++) {
     for (int k = 0; k < lay->screens[i].lines.n; k++) {
       free(lay->screens[i].lines.text[k]);
+    }
+    for (int k = 0; k < lay->screens[i].nwidgets; k++) {
+      free(lay->screens[i].widgets[k].hist);
     }
   }
   for (int i = 0; i < lay->nalarms; i++) {
@@ -2278,6 +2568,21 @@ layout_parse_json(const cJSON *root, layout_t *lay, char *err, size_t errsize)
       sc->ov[sc->noverlays].y   = jint(ov, "y", 0);
       sc->noverlays++;
     }
+    const cJSON *wds = cJSON_GetObjectItemCaseSensitive(o, "widgets");
+    const cJSON *wd;
+    cJSON_ArrayForEach(wd, wds)
+    {
+      if (sc->nwidgets >= MAX_WIDGETS) {
+        FAIL("Screen '%s': at most %d widgets", name, MAX_WIDGETS);
+      }
+      if (!parse_widget(wd, lay, &sc->widgets[sc->nwidgets], name, sc->nwidgets + 1, err, errsize)) {
+        return false;
+      }
+      if (sc->widgets[sc->nwidgets].var >= 0) {
+        sc->uses |= 1u << sc->widgets[sc->nwidgets].var;
+      }
+      sc->nwidgets++;
+    }
     for (int k = 0; k < sc->lines.n; k++) {
       sc->uses |= template_uses(lay, sc->lines.text[k]);
     }
@@ -2361,6 +2666,28 @@ layout_carry_state(layout_t *to, const layout_t *from)
         t->last_ms     = f->last_ms;
         t->ev          = f->ev;
         memcpy(t->text, f->text, sizeof(t->text));
+      }
+    }
+  }
+  // Chart history, where a screen of the same name has a chart of the same
+  // variable, period and points
+  for (int i = 0; i < to->nscreens; i++) {
+    for (int k = 0; k < from->nscreens; k++) {
+      if (0 != strcmp(to->screens[i].name, from->screens[k].name)) {
+        continue;
+      }
+      for (int a = 0; a < to->screens[i].nwidgets; a++) {
+        widget_t *tw = &to->screens[i].widgets[a];
+        for (int b = 0; (WT_CHART == tw->type) && (b < from->screens[k].nwidgets); b++) {
+          const widget_t *fw = &from->screens[k].widgets[b];
+          if ((WT_CHART == fw->type) && (fw->period_s == tw->period_s) && (fw->points == tw->points) &&
+              (0 == strcmp(to->vars[tw->var].name, from->vars[fw->var].name))) {
+            memcpy(tw->hist, fw->hist, tw->points * sizeof(float));
+            tw->nhist       = fw->nhist;
+            tw->last_sample = fw->last_sample;
+            break;
+          }
+        }
       }
     }
   }
@@ -2594,8 +2921,14 @@ display_task(void *arg)
       goto_screen((next >= 0) ? next : s.screen);
     }
 
+    sample_charts(now);
     render_frame(now);
     memcpy(cells, s.cells, sizeof(cells));
+    static lcd_shape_t shapes[LCD_MAX_SHAPES];
+    uint32_t rowc[LCD_MAX_ROWS];
+    int nshapes = s.nshapes;
+    memcpy(shapes, s.shapes, nshapes * sizeof(lcd_shape_t));
+    memcpy(rowc, s.rowc, sizeof(rowc));
     memcpy(glyphs, s.glyphs, sizeof(glyphs));
     nglyphs           = s.nglyphs;
     bool lcd_on       = s.lcd_on;
@@ -2623,6 +2956,8 @@ display_task(void *arg)
     for (int i = 0; i < nglyphs; i++) {
       lcd_define_glyph(i, glyphs[i]);
     }
+    lcd_write_shapes(shapes, nshapes);
+    lcd_row_colours(rowc);
     lcd_write_frame(cells);
     lcd_display_on(lcd_on);
     lcd_backlight(bl_on, r, g, b);
@@ -2986,6 +3321,50 @@ display_state_json(void)
       rowsv[k] = s.glyphs[i][k];
     }
     cJSON_AddItemToArray(gl, cJSON_CreateIntArray(rowsv, 8));
+  }
+  // Text colours of the rows (null: the display's) and the shapes, as lcd.h
+  cJSON *rc = cJSON_AddArrayToObject(root, "rowColors");
+  for (int r = 0; r < rows; r++) {
+    if (LCD_ROW_DEFAULT == s.rowc[r]) {
+      cJSON_AddItemToArray(rc, cJSON_CreateNull());
+    }
+    else {
+      char c[8];
+      snprintf(c, sizeof(c), "#%06lx", (unsigned long) s.rowc[r]);
+      cJSON_AddItemToArray(rc, cJSON_CreateString(c));
+    }
+  }
+  cJSON *shs = cJSON_AddArrayToObject(root, "shapes");
+  for (int i = 0; i < s.nshapes; i++) {
+    const lcd_shape_t *sh = &s.shapes[i];
+    cJSON *o              = cJSON_CreateObject();
+    char c[8];
+    snprintf(c, sizeof(c), "#%02x%02x%02x", sh->r, sh->g, sh->b);
+    cJSON_AddStringToObject(o, "type", s_widget_names[sh->type]);
+    cJSON_AddNumberToObject(o, "x", sh->x);
+    cJSON_AddNumberToObject(o, "y", sh->y);
+    cJSON_AddNumberToObject(o, "w", sh->w);
+    cJSON_AddNumberToObject(o, "h", sh->h);
+    cJSON_AddStringToObject(o, "color", c);
+    cJSON_AddBoolToObject(o, "fill", 0 != (sh->flags & LCD_SHAPE_FILL));
+    if (LCD_SHAPE_RECT == sh->type) {
+      cJSON_AddNumberToObject(o, "radius", sh->radius);
+    }
+    if ((LCD_SHAPE_BAR == sh->type) || (LCD_SHAPE_GAUGE == sh->type)) {
+      cJSON_AddBoolToObject(o, "up", 0 != (sh->flags & LCD_SHAPE_VERTICAL));
+      if (sh->flags & LCD_SHAPE_VALID) {
+        cJSON_AddNumberToObject(o, "value", sh->value / 1000.0);
+      }
+    }
+    if (LCD_SHAPE_CHART == sh->type) {
+      cJSON_AddNumberToObject(o, "span", sh->span);
+      cJSON *pts = cJSON_AddArrayToObject(o, "points");
+      for (int k = 0; k < sh->npoints; k++) {
+        cJSON_AddItemToArray(pts, (LCD_CHART_NONE == sh->points[k]) ? cJSON_CreateNull()
+                                                                     : cJSON_CreateNumber(sh->points[k] / 254.0));
+      }
+    }
+    cJSON_AddItemToArray(shs, o);
   }
   cJSON_AddBoolToObject(root, "on", s.lcd_on);
   cJSON_AddBoolToObject(root, "backlight", s.bl_on);

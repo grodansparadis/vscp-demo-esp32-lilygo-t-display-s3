@@ -24,7 +24,7 @@ the browser, with a live preview of the display, and works in two ways:
 
 | Tab | What you edit |
 | --- | ------------- |
-| Screens | Name, seconds, font, backlight colour, *Only with data*, up to eight rows with alignment and scrolling, and images placed on cells |
+| Screens | Name, seconds, font, colour, *Only with data*, up to eight rows with alignment, scrolling and colour, images placed on cells, and [widgets](templates.md#widgets): bars, gauges, charts and boxes |
 | Alarms | The start event, the clear event, colour, blinking, time out and the rows |
 | Variables | Filter, value kind, offset, scale, format, unit, stale time, value-to-text map, and a **sample** value for the preview |
 | Glyphs & images | Click pixels in a 5x8 grid per cell. Images can be several cells and have frames (animations) |
@@ -36,7 +36,8 @@ the browser, with a live preview of the display, and works in two ways:
 
 The preview draws the display as the TFT does: the 320 x 170 pixels in
 the grid of cells, the font size the node picks for it, user glyphs, big
-digits, rolling rows and animated images, the colour in the chosen theme
+digits, rolling rows, animated images and widgets (a chart gets a made up
+history around the sample value), the colours in the chosen theme
 and, for alarms, the blinking. It uses the
 **sample** values of the variables and the computer's clock.
 

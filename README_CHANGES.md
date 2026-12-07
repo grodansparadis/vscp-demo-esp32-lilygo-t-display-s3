@@ -3,6 +3,19 @@
 Every change that goes into a release is listed here, newest release first.
 Add each change under **Unreleased** when it is made.
 
+## Unreleased
+
+- Graphics: screens can have up to six widgets under the text: a bar or a
+  270° gauge for a variable (colour levels by value), a chart of a
+  variable's history (one point a period, kept whatever screen is shown),
+  and boxes (filled with round corners, or frames). Drawn anti-aliased by
+  the TFT driver; text over them is blended onto them.
+- A text colour per row (`"color"` in a line).
+- The built in layout uses them: the climate screen has a temperature bar
+  and chart and a humidity gauge.
+- The web display page, the state API (`rowColors`, `shapes`) and the
+  template editor (widgets, row colours, preview) follow.
+
 ## v0.0.1 - 2026-12-06
 
 - First version, made from

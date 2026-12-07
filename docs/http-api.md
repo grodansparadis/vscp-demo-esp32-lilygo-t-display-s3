@@ -29,6 +29,8 @@ file) can use it.
   "ip": "192.168.1.42", "name": "Kitchen",
   "lines": ["    ALARM     ", " Zone 3/4 16:31 "],
   "glyphs": [[4, 14, 14, 14, 31, 0, 4, 0]],
+  "rowColors": [null, "#40c0ff"],
+  "shapes": [{"type": "bar", "x": 0, "y": 1, "w": 12, "h": 1, "color": "#ffb030", "fill": false, "up": false, "value": 0.54}],
   "on": true, "backlight": false, "color": "#ff0000",
   "mode": "alarm", "screen": 1, "screenName": "Date",
   "screens": ["Clock", "Date", "Climate", "Door", "Node"],
@@ -41,7 +43,11 @@ file) can use it.
 `lines` is the text as the display shows it; user glyph *n* is the
 character U+E000 + *n*, and `glyphs` has its eight pixel rows (5 bits
 each). `mode` is `screen`, `alarm`, `message` or `status` (start up and WiFi setup).
-`backlight` follows the blinking. `font` is the font the TFT uses: its em
+`backlight` follows the blinking. `rowColors` has the text colour of each
+row (`null`: the screen's) and `shapes` the widgets as drawn: `type`, the
+cells `x`, `y`, `w`, `h`, `color`, and for a bar or gauge its `value` (0–1,
+absent without a value), for a chart its `span` and `points` (0–1 from the
+bottom, `null` for no value), for a rect `fill` and `radius`. `font` is the font the TFT uses: its em
 size, the size of its cell and the baseline, so a page can draw the same.
 
 ## Commands
