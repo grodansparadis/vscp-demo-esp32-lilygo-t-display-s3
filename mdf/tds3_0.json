@@ -4,7 +4,7 @@
     "copyright": "(C) Ake Hedman, the VSCP project 2026",
     "level": 1,
     "model": "A",
-    "version": "0.0.2",
+    "version": "0.0.3",
     "changed": "2026-12-07",
     "buffersize": 512,
     "description": [

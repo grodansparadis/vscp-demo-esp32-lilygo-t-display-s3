@@ -1,6 +1,6 @@
 ![VSCP logo](./images/logo_400.png)
 
-# VSCP LilyGO T-Display S3 demo
+# VSCP LilyGO T-Display S3 demo <small>0.0.3</small>
 
 A colour display that shows what happens in your VSCP system.
 

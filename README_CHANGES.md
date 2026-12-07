@@ -3,7 +3,7 @@
 Every change that goes into a release is listed here, newest release first.
 Add each change under **Unreleased** when it is made.
 
-## Unreleased
+## v0.0.3 - 2026-12-07
 
 - The System screen of the built in layout charts the Wi-Fi signal
   instead of the free memory (which hardly changes).

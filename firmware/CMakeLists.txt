@@ -9,7 +9,7 @@ if("${BUILD_COUNTER}" STREQUAL "")
     set(BUILD_COUNTER 0)
 endif()
 math(EXPR BUILD_COUNTER_NEXT "${BUILD_COUNTER} + 1")
-set(PROJECT_VER "0.0.2.${BUILD_COUNTER_NEXT}")
+set(PROJECT_VER "0.0.3.${BUILD_COUNTER_NEXT}")
 
 # ---------------------------------------------------------------------------
 # External dependency: vscp-firmware (common VSCP firmware sources)
