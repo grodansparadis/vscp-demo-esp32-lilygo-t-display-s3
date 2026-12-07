@@ -30,7 +30,7 @@ after flashing.
 The log shows the display starting:
 
 ```
-I (1015) display: Layout: 3 variables, 4 screens, 4 images, 1 alarms
+I (1015) display: Layout: 3 variables, 5 screens, 4 images, 1 alarms
 I (1136) lcd: TFT OK, 20x6, cell 16x28, font 20 px
 ```
 
@@ -71,9 +71,12 @@ Browse to the address. The user name is `vscp` and the password `secret`.
 
 ## Show something from your system
 
-The built in layout has a clock with the date, a climate screen, a door
-screen and a screen with the node's state (address, Wi-Fi, battery). The climate screen appears as soon as a temperature (CLASS1.MEASUREMENT
-type 6) or humidity (type 35) arrives, on any transport.
+The built in layout has a clock with the date, a system screen (a chart
+of the free memory, a gauge of the Wi-Fi signal and a battery bar), a
+climate screen, a door screen and a screen with the node's state (address,
+Wi-Fi, battery). The climate screen appears as soon as a temperature
+(CLASS1.MEASUREMENT type 6) or humidity (type 35) arrives, on any
+transport.
 
 Try it with the [link protocol](transports.md#vscp-link-server) (port 9598):
 

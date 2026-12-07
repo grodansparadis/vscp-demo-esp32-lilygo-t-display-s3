@@ -565,6 +565,9 @@ function drawShapes(ctx, shapes, g, bg, k) {
   }
 }
 
+// The node's own values a widget can show instead of a variable (sample values)
+const WIDGET_BUILTINS = [{name: 'rssi', sample: -61}, {name: 'battery', sample: 3.92}, {name: 'heap', sample: 118}];
+
 // The shapes of a screen's widgets from the sample values (as make_shapes in
 // display.c). Charts get a made-up history around the sample.
 function makeShapes(target, hw, color, env) {
@@ -580,7 +583,8 @@ function makeShapes(target, hw, color, env) {
     const s = {type: w.type || 'rect', x, y, w: Math.min(w.w || 1, hw.cols - x), h: Math.min(w.h || 1, hw.rows - y),
                color: w.color || def, fill: w.fill ?? (w.type === 'rect' || !w.type), radius: w.radius ?? 4, up: w.dir === 'up'};
     const v = env.vars.find(v => v.name === w.var);
-    const st = v ? sampleVar(v) : {valid: false};
+    const b = WIDGET_BUILTINS.find(b => b.name === w.var);
+    const st = v ? sampleVar(v) : b ? {valid: true, value: b.sample} : {valid: false};
     if (st.valid) for (const l of w.levels || []) if (st.value >= (l.from ?? 0) && l.color) s.color = l.color;
     const lo = w.min ?? 0, hi = w.max ?? 100;
     if ((s.type === 'bar' || s.type === 'gauge') && st.valid) s.value = Math.min(1, Math.max(0, (st.value - lo) / ((hi - lo) || 1)));
@@ -765,7 +769,7 @@ function linesEditor(obj) {
 function widgetsEditor(s) {
   s.widgets = s.widgets || [];
   const box = el('div');
-  const vars = (layout.vars || []).map(v => v.name);
+  const vars = (layout.vars || []).map(v => v.name).concat(WIDGET_BUILTINS.map(b => b.name));
   s.widgets.forEach((w, k) => {
     const type = w.type || 'rect';
     const levels = el('input', {class: 'w3', placeholder: '25=#ff4040; 30=#ff0000',

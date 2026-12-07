@@ -160,6 +160,87 @@
       ]
     },
     {
+      "name": "System",
+      "duration": 6,
+      "color": "#60e0a0",
+      "lines": [
+        "Heap {{heap}} kB",
+        "",
+        {
+          "text": "{{rssi}}  ",
+          "align": "right",
+          "color": "#ffffff"
+        },
+        {
+          "text": "dBm  ",
+          "align": "right",
+          "color": "#ffffff"
+        },
+        "Battery {{battery|%.2f}} V"
+      ],
+      "widgets": [
+        {
+          "type": "chart",
+          "var": "heap",
+          "x": 0,
+          "y": 1,
+          "w": 13,
+          "h": 3,
+          "period": 5,
+          "points": 60,
+          "fill": true
+        },
+        {
+          "type": "gauge",
+          "var": "rssi",
+          "x": 13,
+          "y": 0,
+          "w": 7,
+          "h": 4,
+          "min": -90,
+          "max": -30,
+          "levels": [
+            {
+              "from": -200,
+              "color": "#ff4830"
+            },
+            {
+              "from": -80,
+              "color": "#ffb030"
+            },
+            {
+              "from": -67,
+              "color": "#40e070"
+            }
+          ]
+        },
+        {
+          "type": "bar",
+          "var": "battery",
+          "x": 0,
+          "y": 5,
+          "w": 20,
+          "h": 1,
+          "min": 3.3,
+          "max": 4.2,
+          "levels": [
+            {
+              "from": -100,
+              "color": "#ff4830"
+            },
+            {
+              "from": 3.5,
+              "color": "#ffb030"
+            },
+            {
+              "from": 3.7,
+              "color": "#40e070"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "Climate",
       "duration": 6,
       "requireData": true,

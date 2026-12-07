@@ -207,6 +207,10 @@ typedef struct {
 typedef enum { WT_RECT = 0, WT_BAR, WT_GAUGE, WT_CHART } widget_type_t;
 static const char *const s_widget_names[] = { "rect", "bar", "gauge", "chart" };
 
+// Values of the node itself a widget can show instead of a variable
+enum { WB_NONE = 0, WB_RSSI, WB_BATTERY, WB_HEAP };
+static const char *const s_widget_builtins[] = { "", "rssi", "battery", "heap" };
+
 typedef struct {
   uint8_t type; // widget_type_t
   uint8_t x, y, w, h;
@@ -229,6 +233,7 @@ typedef struct {
   float *hist; // points - 1 values (NAN = no value), the newest last
   uint8_t nhist;
   int64_t last_sample;
+  uint8_t builtin; // WB_*, when var < 0
 } widget_t;
 
 typedef struct {
@@ -1594,7 +1599,26 @@ static bool
 widget_value(const widget_t *w, int64_t now, double *v)
 {
   if (w->var < 0) {
-    return false;
+    switch (w->builtin) {
+      case WB_RSSI: {
+        wifi_ap_record_t ap;
+        if (ESP_OK != esp_wifi_sta_get_ap_info(&ap)) {
+          return false;
+        }
+        *v = ap.rssi;
+        return true;
+      }
+      case WB_BATTERY: {
+        float b = battery_volts();
+        *v      = b;
+        return b >= 0;
+      }
+      case WB_HEAP:
+        *v = esp_get_free_heap_size() / 1024;
+        return true;
+      default:
+        return false;
+    }
   }
   const var_t *var = &s_layout->vars[w->var];
   if (!var_fresh(var, now) || isnan(var->value)) {
@@ -2334,6 +2358,9 @@ parse_widget(const cJSON *o, const layout_t *lay, widget_t *w, const char *scree
       }
     }
     if (w->var < 0) {
+      w->builtin = name_index(s_widget_builtins, sizeof(s_widget_builtins) / sizeof(s_widget_builtins[0]), vn, 0);
+    }
+    if ((w->var < 0) && (WB_NONE == w->builtin)) {
       FAIL("Screen '%s', widget %d: no variable '%s'", screen, no, vn);
     }
   }
@@ -2644,6 +2671,12 @@ layout_parse(const char *json, char *err, size_t errsize)
   return lay;
 }
 
+static const char *
+widget_var_name(const layout_t *lay, const widget_t *w)
+{
+  return (w->var >= 0) ? lay->vars[w->var].name : s_widget_builtins[w->builtin];
+}
+
 // Keep the values of variables (and alarm states) that are in both layouts
 static void
 layout_carry_state(layout_t *to, const layout_t *from)
@@ -2681,7 +2714,7 @@ layout_carry_state(layout_t *to, const layout_t *from)
         for (int b = 0; (WT_CHART == tw->type) && (b < from->screens[k].nwidgets); b++) {
           const widget_t *fw = &from->screens[k].widgets[b];
           if ((WT_CHART == fw->type) && (fw->period_s == tw->period_s) && (fw->points == tw->points) &&
-              (0 == strcmp(to->vars[tw->var].name, from->vars[fw->var].name))) {
+              (0 == strcmp(widget_var_name(to, tw), widget_var_name(from, fw)))) {
             memcpy(tw->hist, fw->hist, tw->points * sizeof(float));
             tw->nhist       = fw->nhist;
             tw->last_sample = fw->last_sample;

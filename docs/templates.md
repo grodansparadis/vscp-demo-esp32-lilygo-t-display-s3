@@ -273,7 +273,7 @@ in a gauge or a label on a box.
 | --- | ------- | - |
 | `type` | | `bar`, `gauge`, `chart` or `rect` |
 | `x`, `y`, `w`, `h` | all | The area: top left cell (from 0) and the size in cells |
-| `var` | bar, gauge, chart | The [variable](#variables) it shows |
+| `var` | bar, gauge, chart | The [variable](#variables) it shows, or a value of the node itself: `rssi` (Wi-Fi signal, dBm), `battery` (volts) or `heap` (free memory, kB) |
 | `color` | all | `#rrggbb`. Default: the screen's text colour |
 | `min`, `max` | bar, gauge, chart | The range. Bar and gauge: 0–100 by default. Chart: from the values shown, if not given |
 | `levels` | bar, gauge | `[{ "from": 25, "color": "#ff4040" }, …]`: from this value up, this colour (up to 4, the last that matches is used) |

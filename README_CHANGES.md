@@ -3,7 +3,7 @@
 Every change that goes into a release is listed here, newest release first.
 Add each change under **Unreleased** when it is made.
 
-## Unreleased
+## v0.0.2 - 2026-12-07
 
 - Graphics: screens can have up to six widgets under the text: a bar or a
   270° gauge for a variable (colour levels by value), a chart of a
@@ -13,6 +13,10 @@ Add each change under **Unreleased** when it is made.
 - A text colour per row (`"color"` in a line).
 - The built in layout uses them: the climate screen has a temperature bar
   and chart and a humidity gauge.
+- A widget can also show the node's own Wi-Fi signal, battery voltage or
+  free memory (`"var": "rssi"`, `"battery"`, `"heap"`). The built in layout
+  has a new System screen with them, so a new board shows the graphics
+  before any events arrive.
 - The web display page, the state API (`rowColors`, `shapes`) and the
   template editor (widgets, row colours, preview) follow.
 
