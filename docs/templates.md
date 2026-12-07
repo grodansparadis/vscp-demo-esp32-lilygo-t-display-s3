@@ -5,7 +5,7 @@ Everything the display shows is described by one JSON document, the
 
 | Part | What it is |
 | ---- | ---------- |
-| `settings` | Scroll speed, message time, the text for "no value" |
+| `settings` | Scroll speed, message time, the text for "no value", the screen transition |
 | `vars` | [Variables](#variables): values taken from events |
 | `glyphs`, `images` | [Glyphs and images](#glyphs-and-images): your own 5x8 pixel characters, pictures and animations |
 | `screens` | [Screens](#screens): what is shown, in turn |
@@ -235,6 +235,7 @@ the first event, `{{v}}` shows `staleText` (or the layout's
 | `lines` | Up to 8 rows: a text, or `{ "text", "align": "left"\|"center"\|"right", "scroll": "auto"\|"always"\|"off", "color": "#rrggbb" }`. `color` is the colour of the row's text (else the screen's) |
 | `images` | Up to 4 images placed on cells (`x` column, `y` row, from 0) |
 | `widgets` | Up to 6 [widgets](#widgets): bars, gauges, charts and boxes |
+| `transition` | How the screen comes in, see [Transitions](#transitions) (else the one in `settings`) |
 
 Screens change by themselves (rotation), with the button, from the
 [decision matrix](vscp-node.md#decision-matrix), from register 4 and from
@@ -248,6 +249,34 @@ default). `always` rolls also a short text; `off` cuts it. The settings
 `scrollSpeed` (ms per step, default 300), `scrollDelay` (ms before the text
 starts to move, 1500) and `scrollGap` (spaces between the end and the
 start, 4) are in `settings`.
+
+### Transitions
+
+A new screen comes in with an animation instead of at once. Set it for all
+screens with `settings.transition`, and for one screen with its own
+`transition`:
+
+| `transition` | The new screen … |
+| ------------ | ---------------- |
+| `slide` | pushes the old one out to the side (the default) |
+| `slide-up` | pushes the old one out at the top (or the bottom) |
+| `cover` | slides in over the old one, which darkens |
+| `fade` | fades in, the old one out |
+| `wipe` | is uncovered by a soft edge that sweeps across |
+| `iris` | opens in a circle from the middle |
+| `blinds` | opens in ten horizontal blinds, one after the other |
+| `dissolve` | comes in square by square, in a random order |
+| `random` | one of the above, a new one each time |
+| `none` | is there at once |
+
+`settings.transitionTime` is how long it takes: 50–3000 ms, default 400.
+The direction follows the change: the **next** screen (rotation, KEY) comes
+from the right (or the bottom), the **previous** one (double click, BOOT)
+from the left (or the top). Alarms and messages come at once.
+
+The animations are drawn at 85–135 frames a second, in a copy of the screen
+in the board's PSRAM. The web display page and the editor's preview play the
+same animation.
 
 ## Widgets
 
@@ -375,8 +404,12 @@ rolls. See
 
 ```json
 "settings": { "scrollSpeed": 300, "scrollDelay": 1500, "scrollGap": 4,
-              "messageTime": 10, "staleText": "--" }
+              "messageTime": 10, "staleText": "--",
+              "transition": "slide", "transitionTime": 400 }
 ```
+
+See [Rolling text](#rolling-text), [Messages](#messages),
+[Old values](#old-values) and [Transitions](#transitions).
 
 ## Names
 

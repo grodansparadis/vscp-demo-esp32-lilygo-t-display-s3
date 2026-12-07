@@ -9,12 +9,15 @@
     (the ESP32-S3's LCD_CAM peripheral sends the bytes with DMA), a "panel
     IO" on it (command/data) and the ST7789 panel driver (init, window,
     pixels).
-  - There is no frame buffer. The driver keeps what each cell shows and,
-    on lcd_flush(), draws the rows that changed in strips of STRIP_LINES
-    lines into one of two small DMA buffers in internal RAM, and sends them.
-    While one strip is being sent the next is drawn.
-  - The 16 grey levels of the fonts are blended between background and text
-    colour once (a 16 colour palette) when a colour changes.
+  - The driver keeps what each cell shows and, on lcd_flush(), draws the
+    rows that changed in strips of STRIP_LINES lines into one of two small
+    DMA buffers in internal RAM, and sends them. While one strip is being
+    sent the next is drawn.
+  - Shapes are drawn first, then the characters, whose 16 grey levels are
+    blended onto what is under them.
+  - A copy of the screen is kept in PSRAM (s_fb). For a transition the new
+    screen is drawn into it without sending, and each frame of the
+    animation is mixed from the old copy and the new one.
 
   Pins (fixed on the board): D0-D7 GPIO39-42, 45-48, WR GPIO8, RD GPIO9
   (held high: never read), DC GPIO7, CS GPIO6, RST GPIO5, backlight GPIO38,
@@ -28,6 +31,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <freertos/FreeRTOS.h>
@@ -42,6 +46,7 @@
 #include <esp_lcd_panel_ops.h>
 #include <esp_lcd_panel_st7789.h>
 #include <esp_log.h>
+#include <esp_timer.h>
 
 #include "lcd.h"
 #include "tft_font.h"
@@ -116,6 +121,13 @@ static int s_qr_size;          // Modules a side, 0 = none
 static int s_qr_px;            // Pixels a module
 static int s_qr_x, s_qr_y;     // Top left of the white square (quiet zone included)
 static int s_qr_w;             // Its size
+
+// Copy of the screen (PSRAM), and of the old screen during a transition
+#define FB_PIXELS (LCD_WIDTH * LCD_HEIGHT)
+static uint16_t *s_fb, *s_old;
+static bool s_fb_ok; // s_fb has the whole screen
+static lcd_trans_t s_trans; // To do on the next flush
+static int s_trans_dir = 1, s_trans_ms = 400;
 
 // ----------------------------------------------------------------------------
 
@@ -319,6 +331,17 @@ hw_init(void)
   if ((NULL == s_strip[0]) || (NULL == s_strip[1])) {
     ESP_LOGE(TAG, "No memory for the draw buffers");
     return ESP_ERR_NO_MEM;
+  }
+
+  // The copy of the screen, for transitions (they are left out without it)
+  s_fb  = heap_caps_calloc(FB_PIXELS, sizeof(uint16_t), MALLOC_CAP_SPIRAM);
+  s_old = heap_caps_malloc(FB_PIXELS * sizeof(uint16_t), MALLOC_CAP_SPIRAM);
+  if ((NULL == s_fb) || (NULL == s_old)) {
+    ESP_LOGW(TAG, "No PSRAM for transitions");
+    heap_caps_free(s_fb);
+    heap_caps_free(s_old);
+    s_fb  = NULL;
+    s_old = NULL;
   }
   return ESP_OK;
 }
@@ -694,9 +717,10 @@ draw_qr(uint16_t *strip, int sy, int ey)
   }
 }
 
-// Draw and send lines y0..y1-1 of the screen
+// Draw lines y0..y1-1 of the screen, keep them in the copy, and send them
+// (if send)
 static void
-send_lines(int y0, int y1)
+send_lines(int y0, int y1, bool send)
 {
   static int k;
   for (int sy = y0; sy < y1; sy += STRIP_LINES) {
@@ -728,8 +752,230 @@ send_lines(int y0, int y1)
     if (s_qr_size) {
       draw_qr(strip, sy, ey);
     }
+    if (NULL != s_fb) {
+      memcpy(s_fb + sy * LCD_WIDTH, strip, (ey - sy) * LCD_WIDTH * sizeof(uint16_t));
+    }
+    if (send) {
+      esp_lcd_panel_draw_bitmap(s_panel, 0, sy, LCD_WIDTH, ey, strip);
+    }
+    else {
+      xSemaphoreGive(s_free);
+    }
+  }
+}
+
+// ----------------------------------------------------------------------------
+//                                Transitions
+// ----------------------------------------------------------------------------
+
+// Mix two RGB565 colours, a = 0 (c0) - 32 (c1). The three channels are
+// spread over 32 bits with room between them, so they are mixed at once.
+static inline uint16_t
+mix565(uint16_t c0, uint16_t c1, uint32_t a)
+{
+  uint32_t x = (c0 | ((uint32_t) c0 << 16)) & 0x07E0F81F;
+  uint32_t y = (c1 | ((uint32_t) c1 << 16)) & 0x07E0F81F;
+  uint32_t r = ((x * (32 - a) + y * a) >> 5) & 0x07E0F81F;
+  return (uint16_t) (r | (r >> 16));
+}
+
+// 0-1 to 0-32
+static inline uint32_t
+a32(float v)
+{
+  return (v <= 0.0f) ? 0 : (v >= 1.0f) ? 32 : (uint32_t) (v * 32.0f + 0.5f);
+}
+
+// Ease in and out (cubic)
+static float
+ease(float p)
+{
+  if (p < 0.5f) {
+    return 4.0f * p * p * p;
+  }
+  float q = -2.0f * p + 2.0f;
+  return 1.0f - q * q * q / 2.0f;
+}
+
+// Lines sy..ey-1 of a frame of the transition at e (0 old - 1 new)
+static void
+compose(uint16_t *strip, int sy, int ey, lcd_trans_t type, int dir, float e)
+{
+  const int W = LCD_WIDTH, H = LCD_HEIGHT;
+  for (int y = sy; y < ey; y++) {
+    uint16_t *d       = strip + (y - sy) * W;
+    const uint16_t *o = s_old + y * W;
+    const uint16_t *n = s_fb + y * W;
+    switch (type) {
+      case LCD_TRANS_FADE: {
+        uint32_t a = a32(e);
+        for (int x = 0; x < W; x++) {
+          d[x] = mix565(o[x], n[x], a);
+        }
+      } break;
+      case LCD_TRANS_SLIDE: {
+        int off = (int) (e * W + 0.5f);
+        if (dir > 0) { // Old out to the left, new in from the right
+          memcpy(d, o + off, (W - off) * sizeof(uint16_t));
+          memcpy(d + W - off, n, off * sizeof(uint16_t));
+        }
+        else {
+          memcpy(d, n + W - off, off * sizeof(uint16_t));
+          memcpy(d + off, o, (W - off) * sizeof(uint16_t));
+        }
+      } break;
+      case LCD_TRANS_SLIDE_UP: {
+        int off = (int) (e * H + 0.5f);
+        const uint16_t *src;
+        if (dir > 0) { // Old out at the top, new in from the bottom
+          src = (y < H - off) ? s_old + (y + off) * W : s_fb + (y - (H - off)) * W;
+        }
+        else {
+          src = (y < off) ? s_fb + (y + H - off) * W : s_old + (y - off) * W;
+        }
+        memcpy(d, src, W * sizeof(uint16_t));
+      } break;
+      case LCD_TRANS_COVER: {
+        int off    = (int) (e * W + 0.5f);
+        uint32_t k = a32(e * 0.7f); // The old screen darkens under the new one
+        int x0     = (dir > 0) ? 0 : off;
+        for (int x = 0; x < W - off; x++) {
+          d[x0 + x] = mix565(o[x0 + x], 0, k);
+        }
+        if (dir > 0) {
+          memcpy(d + W - off, n, off * sizeof(uint16_t));
+        }
+        else {
+          memcpy(d, n + W - off, off * sizeof(uint16_t));
+        }
+      } break;
+      case LCD_TRANS_WIPE: {
+        // New up to the soft edge, old after it: only the edge is mixed
+        const int soft = 48;
+        int edge       = (int) (e * (W + soft));
+        for (int x = 0; x < W; x++) {
+          int lx = (dir > 0) ? x : W - 1 - x;
+          int v  = edge - lx; // > soft: new, <= 0: old
+          d[x]   = (v >= soft) ? n[x] : (v <= 0) ? o[x] : mix565(o[x], n[x], (uint32_t) (v * 32 / soft));
+        }
+      } break;
+      case LCD_TRANS_IRIS: {
+        // New inside the circle, old outside, mixed in a ring at its edge.
+        // Per line: the span inside the ring is copied, the ring is mixed.
+        const float soft = 10.0f;
+        float rmax       = sqrtf((float) (W * W + H * H)) / 2.0f;
+        float r          = e * (rmax + soft);
+        float dy         = y - H / 2 + 0.5f;
+        float ri         = r - soft; // Inside: all new
+        int xi = 0, xo = 0;          // Half widths of the inner and the outer circle
+        if (ri > fabsf(dy)) {
+          xi = (int) sqrtf(ri * ri - dy * dy);
+        }
+        if (r > fabsf(dy)) {
+          xo = (int) sqrtf(r * r - dy * dy) + 1;
+        }
+        for (int x = 0; x < W; x++) {
+          int ax = abs(x - W / 2);
+          if (ax < xi) {
+            d[x] = n[x];
+          }
+          else if (ax >= xo) {
+            d[x] = o[x];
+          }
+          else {
+            float dx = x - W / 2 + 0.5f;
+            d[x]     = mix565(o[x], n[x], a32((r - sqrtf(dx * dx + dy * dy)) / soft));
+          }
+        }
+      } break;
+      case LCD_TRANS_BLINDS: {
+        const int nb = 10, bh = (H + nb - 1) / nb;
+        int band     = y / bh;
+        int ly       = (dir > 0) ? y % bh : bh - 1 - y % bh;
+        int k        = (dir > 0) ? band : nb - 1 - band;
+        // Each blind starts a little after the one before it
+        float be = e * 1.6f - 0.6f * k / (nb - 1);
+        uint32_t a = a32((be * (bh + 4) - ly) / 4.0f);
+        if ((0 == a) || (32 == a)) {
+          memcpy(d, a ? n : o, W * sizeof(uint16_t));
+          break;
+        }
+        for (int x = 0; x < W; x++) {
+          d[x] = mix565(o[x], n[x], a);
+        }
+      } break;
+      case LCD_TRANS_DISSOLVE: {
+        // Squares of 4 x 4 pixels, each with its own moment (a hash of its
+        // place), fading in quickly
+        uint32_t by = (uint32_t) y >> 2;
+        int now     = (int) (e * 1.25f * 1024.0f); // 0-1280, the moments are 0-1023
+        for (int x = 0; x < W; x += 4) {
+          uint32_t h = ((uint32_t) (x >> 2) * 73856093u) ^ (by * 19349663u);
+          h          = (h ^ (h >> 13)) * 0x5bd1e995u;
+          int v      = (now - (int) ((h >> 22) & 0x3ff)) / 8; // 0-32 over 256 steps
+          int m      = (W - x < 4) ? W - x : 4;
+          if (v <= 0) {
+            memcpy(d + x, o + x, m * sizeof(uint16_t));
+          }
+          else if (v >= 32) {
+            memcpy(d + x, n + x, m * sizeof(uint16_t));
+          }
+          else {
+            for (int i = 0; i < m; i++) {
+              d[x + i] = mix565(o[x + i], n[x + i], (uint32_t) v);
+            }
+          }
+        }
+      } break;
+      default:
+        memcpy(d, n, W * sizeof(uint16_t));
+        break;
+    }
+  }
+}
+
+// Send lines from the copy of the screen
+static void
+send_fb(void)
+{
+  static int k;
+  for (int sy = 0; sy < LCD_HEIGHT; sy += STRIP_LINES) {
+    int ey = (sy + STRIP_LINES < LCD_HEIGHT) ? sy + STRIP_LINES : LCD_HEIGHT;
+    xSemaphoreTake(s_free, portMAX_DELAY);
+    uint16_t *strip = s_strip[k];
+    k               = !k;
+    memcpy(strip, s_fb + sy * LCD_WIDTH, (ey - sy) * LCD_WIDTH * sizeof(uint16_t));
     esp_lcd_panel_draw_bitmap(s_panel, 0, sy, LCD_WIDTH, ey, strip);
   }
+}
+
+// Draw the new screen into the copy, then animate from the old one to it
+static void
+run_transition(lcd_trans_t type, int dir, int ms)
+{
+  memcpy(s_old, s_fb, FB_PIXELS * sizeof(uint16_t));
+  send_lines(0, LCD_HEIGHT, false);
+
+  static int k;
+  int frames = 0;
+  int64_t t0 = esp_timer_get_time();
+  for (;; frames++) {
+    float p = (float) (esp_timer_get_time() - t0) / (ms * 1000.0f);
+    if (p >= 1.0f) {
+      break;
+    }
+    float e = ease(p);
+    for (int sy = 0; sy < LCD_HEIGHT; sy += STRIP_LINES) {
+      int ey = (sy + STRIP_LINES < LCD_HEIGHT) ? sy + STRIP_LINES : LCD_HEIGHT;
+      xSemaphoreTake(s_free, portMAX_DELAY);
+      uint16_t *strip = s_strip[k];
+      k               = !k;
+      compose(strip, sy, ey, type, dir, e);
+      esp_lcd_panel_draw_bitmap(s_panel, 0, sy, LCD_WIDTH, ey, strip);
+    }
+  }
+  send_fb(); // Exactly the new screen
+  ESP_LOGD(TAG, "Transition %d: %d frames in %d ms", type, frames, ms);
 }
 
 // ----------------------------------------------------------------------------
@@ -872,10 +1118,19 @@ lcd_flush(void)
   if (!s_hw_ok) {
     return;
   }
+  lcd_trans_t trans = s_trans;
+  s_trans           = LCD_TRANS_NONE;
+  if ((LCD_TRANS_NONE != trans) && (NULL != s_old) && s_fb_ok && s_on) {
+    s_all_dirty = false;
+    memset(s_dirty, 0, sizeof(s_dirty));
+    run_transition(trans, s_trans_dir, s_trans_ms);
+    return;
+  }
   if (s_all_dirty) {
     s_all_dirty = false;
     memset(s_dirty, 0, sizeof(s_dirty));
-    send_lines(0, LCD_HEIGHT);
+    send_lines(0, LCD_HEIGHT, true);
+    s_fb_ok = (NULL != s_fb);
     return;
   }
   // Rows that changed, neighbours sent together
@@ -890,7 +1145,7 @@ lcd_flush(void)
     for (int i = r; i <= e; i++) {
       s_dirty[i] = false;
     }
-    send_lines(s_y0 + r * s_cell_h, s_y0 + (e + 1) * s_cell_h);
+    send_lines(s_y0 + r * s_cell_h, s_y0 + (e + 1) * s_cell_h, true);
     r = e;
   }
 }
@@ -980,4 +1235,16 @@ lcd_row_colours(const uint32_t *colours)
       s_dirty[r] = true;
     }
   }
+}
+
+void
+lcd_transition(lcd_trans_t type, int dir, int ms)
+{
+  if ((type <= LCD_TRANS_NONE) || (type >= LCD_TRANS_COUNT)) {
+    s_trans = LCD_TRANS_NONE;
+    return;
+  }
+  s_trans     = type;
+  s_trans_dir = (dir < 0) ? -1 : 1;
+  s_trans_ms  = (ms < 50) ? 50 : (ms > 3000) ? 3000 : ms;
 }

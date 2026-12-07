@@ -81,7 +81,7 @@ protocol). Almost everything below is about VSCP events.
 | ---- | ---- | ----- |
 | `main.c`, `main.h` | Start up, settings (`g_persistent`), Wi-Fi, the event paths in and out | `main` |
 | `display.c`, `display.h` | Templates, variables, screens, alarms, messages: what the display shows, as a grid of character cells | `display` |
-| `lcd.c`, `lcd.h` | The TFT as a character display: the ST7789 on the i80 bus (esp_lcd), draws the cells that changed in strips with DMA, backlight PWM (LEDC), the Wi-Fi setup QR code | |
+| `lcd.c`, `lcd.h` | The TFT as a character display: the ST7789 on the i80 bus (esp_lcd), draws the cells that changed in strips with DMA, widgets, screen transitions, backlight PWM (LEDC), the Wi-Fi setup QR code | |
 | `tft_font.h`, `font_data.c` | The fonts, 12 sizes (made by `tools/gen_font.py`) | |
 | `battery.c`, `battery.h` | Battery voltage (ADC) for `{{battery}}` | |
 | `charmap.c` | UTF-8 to the display's character codes (`CHARSET_TFT`), and the character LCD sets | |
@@ -160,6 +160,14 @@ then the characters. A character is a bitmap from `font_data.c` with 16
 grey levels, blended onto what is under it in the row's colour.
 `display.c` makes the shapes from the widgets of the screen
 (`make_shapes()`) and takes the charts' points (`sample_charts()`).
+
+Every strip sent is also copied into a copy of the screen in PSRAM
+(`s_fb`). When the screen changes, `display.c` calls `lcd_transition()`
+before `lcd_flush()`: the old copy is kept, the new screen is drawn into
+the copy without sending it, and `run_transition()` sends frames mixed from
+the two (`compose()`, one case per transition) until the time is up. The
+mixing works on RGB565 directly: `mix565()` spreads the three channels over
+a 32-bit word and mixes them with one multiplication each way.
 
 To change the fonts (another font, other sizes), change and run
 `tools/gen_font.py`; the firmware picks the largest size that fits a cell.

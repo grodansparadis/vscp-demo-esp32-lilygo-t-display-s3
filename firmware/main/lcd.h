@@ -216,4 +216,37 @@ lcd_write_shapes(const lcd_shape_t *shapes, int n);
 void
 lcd_row_colours(const uint32_t *colours);
 
+// ----------------------------------------------------------------------------
+//                                Transitions
+// ----------------------------------------------------------------------------
+//
+// The next lcd_flush() can move from what is shown to the new content with
+// an animation instead of at once. The driver keeps a copy of the screen in
+// PSRAM; without PSRAM the change is at once.
+
+typedef enum {
+  LCD_TRANS_NONE = 0, // At once
+  LCD_TRANS_FADE,     // Cross-fade
+  LCD_TRANS_SLIDE,    // The new screen pushes the old one out, sideways
+  LCD_TRANS_SLIDE_UP, // The same, up or down
+  LCD_TRANS_COVER,    // The new screen slides in over the old one, which darkens
+  LCD_TRANS_WIPE,     // A soft edge sweeps across
+  LCD_TRANS_IRIS,     // A circle opens from the middle
+  LCD_TRANS_BLINDS,   // Horizontal blinds open one after the other
+  LCD_TRANS_DISSOLVE, // Small squares change in a random order
+  LCD_TRANS_COUNT
+} lcd_trans_t;
+
+/*!
+  Animate the next lcd_flush(). It takes ms milliseconds and returns when
+  the animation is done.
+
+  @param type The animation
+  @param dir 1 forwards (next screen: from the right or the bottom), -1
+             backwards
+  @param ms Duration, 50 - 3000
+*/
+void
+lcd_transition(lcd_trans_t type, int dir, int ms);
+
 #endif

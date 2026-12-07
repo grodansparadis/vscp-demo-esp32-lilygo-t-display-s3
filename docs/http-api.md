@@ -33,6 +33,7 @@ file) can use it.
   "shapes": [{"type": "bar", "x": 0, "y": 1, "w": 12, "h": 1, "color": "#ffb030", "fill": false, "up": false, "value": 0.54}],
   "on": true, "backlight": false, "color": "#ff0000",
   "mode": "alarm", "screen": 1, "screenName": "Date",
+  "transition": {"type": "slide", "dir": 1, "ms": 400, "seq": 12},
   "screens": ["Clock", "Date", "Climate", "Door", "Node"],
   "alarm": "Alarm", "alarms": [{"name": "Alarm", "active": true, "count": 1}],
   "rotate": true, "lcd": "OK, 16x2, cell 20x85, font 33 px", "dropped": 0,
@@ -49,6 +50,10 @@ cells `x`, `y`, `w`, `h`, `color`, and for a bar or gauge its `value` (0–1,
 absent without a value), for a chart its `span` and `points` (0–1 from the
 bottom, `null` for no value), for a rect `fill` and `radius`. `font` is the font the TFT uses: its em
 size, the size of its cell and the baseline, so a page can draw the same.
+`transition` is the last [screen transition](templates.md#transitions) the
+display played (absent before the first): its `type` (`random` already
+chosen), `dir` (1 next, -1 previous), `ms`, and `seq`, which counts them,
+so a page can see that a new one started.
 
 ## Commands
 

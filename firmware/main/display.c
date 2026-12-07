@@ -46,6 +46,7 @@
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 #include <esp_log.h>
+#include <esp_random.h>
 #include <esp_spiffs.h>
 #include <esp_timer.h>
 #include <esp_wifi.h>
@@ -207,6 +208,11 @@ typedef struct {
 typedef enum { WT_RECT = 0, WT_BAR, WT_GAUGE, WT_CHART } widget_type_t;
 static const char *const s_widget_names[] = { "rect", "bar", "gauge", "chart" };
 
+// Screen transitions: lcd_trans_t, then "random"
+static const char *const s_trans_names[] = { "none",  "fade",  "slide",  "slide-up", "cover",
+                                             "wipe",  "iris",  "blinds", "dissolve", "random" };
+#define TRANS_RANDOM LCD_TRANS_COUNT
+
 // Values of the node itself a widget can show instead of a variable
 enum { WB_NONE = 0, WB_RSSI, WB_BATTERY, WB_HEAP };
 static const char *const s_widget_builtins[] = { "", "rssi", "battery", "heap" };
@@ -256,6 +262,7 @@ typedef struct {
   uint8_t nwidgets;
   widget_t widgets[MAX_WIDGETS];
   uint32_t uses; // Bit per variable the templates and widgets use
+  int8_t trans;  // How the screen comes in: lcd_trans_t, TRANS_RANDOM, -1 = the layout's
 } screen_t;
 
 typedef struct {
@@ -282,6 +289,8 @@ typedef struct {
   uint8_t scroll_gap;
   uint16_t message_s;
   char stale_text[12];
+  uint8_t trans;     // Screen transition: lcd_trans_t or TRANS_RANDOM
+  uint16_t trans_ms; // Its duration
   uint8_t nvars;
   var_t vars[MAX_VARS];
   uint8_t nimages;
@@ -321,6 +330,13 @@ static struct {
   int screen;
   int64_t screen_since;
   bool screen_changed;
+
+  // Screen transition to play, and the last one played (for the web page)
+  bool trans_pending;
+  int8_t trans_dir;
+  uint8_t trans_last;
+  int8_t trans_last_dir;
+  uint32_t trans_seq;
 
   // Message (CLASS1.DISPLAY)
   msg_kind_t msg_kind;
@@ -1506,11 +1522,14 @@ screen_step(int from, int dir, int64_t now)
   return -1;
 }
 
+// Show screen i; dir 1 forwards, -1 backwards (for the transition)
 static void
-goto_screen(int i)
+goto_screen(int i, int dir)
 {
   if (i != s.screen) {
     s.screen_changed = true;
+    s.trans_pending  = (s.screen >= 0) && (i >= 0);
+    s.trans_dir      = (dir < 0) ? -1 : 1;
   }
   s.screen       = i;
   s.screen_since = now_ms();
@@ -1830,7 +1849,7 @@ render_frame(int64_t now)
     if ((s.screen < 0) || (s.screen >= s_layout->nscreens) || !screen_ready(s.screen, now)) {
       int next = screen_step((s.screen < 0) ? -1 : s.screen, 1, now);
       if (next != s.screen) {
-        goto_screen(next);
+        goto_screen(next, 1);
       }
     }
     if (s.screen >= 0) {
@@ -2435,6 +2454,17 @@ layout_parse_json(const cJSON *root, layout_t *lay, char *err, size_t errsize)
   if ((lay->scroll_ms < 50) || (lay->scroll_ms > 5000)) {
     FAIL("settings.scrollSpeed: 50-5000 ms per step");
   }
+  int trans = name_index(s_trans_names, sizeof(s_trans_names) / sizeof(s_trans_names[0]),
+                         jstr(set, "transition", "slide"), -1);
+  if (trans < 0) {
+    FAIL("settings.transition: none, fade, slide, slide-up, cover, wipe, iris, blinds, dissolve or random");
+  }
+  lay->trans    = trans;
+  int trans_ms  = jint(set, "transitionTime", 400);
+  if ((trans_ms < 50) || (trans_ms > 3000)) {
+    FAIL("settings.transitionTime: 50-3000 ms");
+  }
+  lay->trans_ms = trans_ms;
 
   // Variables
   const cJSON *arr = cJSON_GetObjectItemCaseSensitive(root, "vars");
@@ -2570,6 +2600,11 @@ layout_parse_json(const cJSON *root, layout_t *lay, char *err, size_t errsize)
     sc->has_color = parse_color(jstr(o, "color", ""), &sc->r, &sc->g, &sc->b);
     if ((sc->duration < 1) || (sc->duration > 3600)) {
       FAIL("Screen '%s': duration 1-3600 s", name);
+    }
+    const char *tr = jstr(o, "transition", "");
+    sc->trans      = *tr ? name_index(s_trans_names, sizeof(s_trans_names) / sizeof(s_trans_names[0]), tr, -2) : -1;
+    if (-2 == sc->trans) {
+      FAIL("Screen '%s': transition '%s' is not known", name, tr);
     }
     if (!parse_lines(cJSON_GetObjectItemCaseSensitive(o, "lines"), &sc->lines, "Screen", name, err, errsize)) {
       return false;
@@ -2951,11 +2986,36 @@ display_task(void *arg)
         (s.screen < s_layout->nscreens) &&
         ((now - s.screen_since) >= (int64_t) s_layout->screens[s.screen].duration * 1000)) {
       int next = screen_step(s.screen, 1, now);
-      goto_screen((next >= 0) ? next : s.screen);
+      goto_screen((next >= 0) ? next : s.screen, 1);
     }
 
     sample_charts(now);
     render_frame(now);
+
+    // A new screen comes in with its transition
+    lcd_trans_t trans = LCD_TRANS_NONE;
+    int trans_dir     = 1;
+    int trans_ms      = 0;
+    if (s.trans_pending) {
+      s.trans_pending = false;
+      if ((DISPLAY_MODE_SCREEN == s.mode) && (s.screen >= 0)) {
+        int t = s_layout->screens[s.screen].trans;
+        if (t < 0) {
+          t = s_layout->trans;
+        }
+        if (TRANS_RANDOM == t) {
+          t = 1 + (int) (esp_random() % (LCD_TRANS_COUNT - 1));
+        }
+        trans     = (lcd_trans_t) t;
+        trans_dir = s.trans_dir;
+        trans_ms  = s_layout->trans_ms;
+        if (LCD_TRANS_NONE != trans) {
+          s.trans_last     = trans;
+          s.trans_last_dir = trans_dir;
+          s.trans_seq++;
+        }
+      }
+    }
     memcpy(cells, s.cells, sizeof(cells));
     static lcd_shape_t shapes[LCD_MAX_SHAPES];
     uint32_t rowc[LCD_MAX_ROWS];
@@ -2996,6 +3056,9 @@ display_task(void *arg)
     lcd_backlight(bl_on, r, g, b);
     if (qr_size >= 0) {
       lcd_qr(qr, qr_size);
+    }
+    if (LCD_TRANS_NONE != trans) {
+      lcd_transition(trans, trans_dir, trans_ms); // lcd_flush() animates
     }
     lcd_flush(); // Draws what changed
   }
@@ -3052,6 +3115,7 @@ display_start(void)
         return ESP_ERR_NO_MEM;
       }
       s_layout->scroll_ms = 300;
+      s_layout->trans_ms  = 400;
       strlcpy(s_layout->stale_text, "--", sizeof(s_layout->stale_text));
     }
   }
@@ -3095,14 +3159,15 @@ display_command(display_cmd_t cmd, int arg)
   switch (cmd) {
     case DISPLAY_CMD_NEXT:
     case DISPLAY_CMD_PREV: {
-      int next = screen_step(s.screen, (DISPLAY_CMD_NEXT == cmd) ? 1 : -1, now);
+      int dir  = (DISPLAY_CMD_NEXT == cmd) ? 1 : -1;
+      int next = screen_step(s.screen, dir, now);
       if (next >= 0) {
-        goto_screen(next);
+        goto_screen(next, dir);
       }
     } break;
     case DISPLAY_CMD_GOTO:
       if ((arg >= 0) && (arg < s_layout->nscreens)) {
-        goto_screen(arg);
+        goto_screen(arg, (arg < s.screen) ? -1 : 1);
       }
       break;
     case DISPLAY_CMD_ON:
@@ -3149,7 +3214,7 @@ display_command(display_cmd_t cmd, int arg)
       else {
         int next = screen_step(s.screen, arg ? -1 : 1, now);
         if (next >= 0) {
-          goto_screen(next);
+          goto_screen(next, arg ? -1 : 1);
         }
       }
       break;
@@ -3408,6 +3473,13 @@ display_state_json(void)
   cJSON_AddNumberToObject(root, "screen", s.screen);
   if ((s.screen >= 0) && (s.screen < s_layout->nscreens)) {
     cJSON_AddStringToObject(root, "screenName", s_layout->screens[s.screen].name);
+  }
+  if (s.trans_seq) {
+    cJSON *tr = cJSON_AddObjectToObject(root, "transition");
+    cJSON_AddStringToObject(tr, "type", s_trans_names[s.trans_last]);
+    cJSON_AddNumberToObject(tr, "dir", s.trans_last_dir);
+    cJSON_AddNumberToObject(tr, "ms", s_layout->trans_ms);
+    cJSON_AddNumberToObject(tr, "seq", s.trans_seq);
   }
   cJSON *scr = cJSON_AddArrayToObject(root, "screens");
   for (int i = 0; i < s_layout->nscreens; i++) {

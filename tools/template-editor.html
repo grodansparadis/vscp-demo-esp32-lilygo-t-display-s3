@@ -83,6 +83,7 @@ table.h td{border-bottom:1px solid #234;padding:4px 6px;vertical-align:top}
 <div class="row">
 <label>Preview<select id="p-what" class="w4"></select></label>
 <label class="ck"><input id="p-run" type="checkbox" checked>Run</label>
+<label class="ck" title="Show the screens one after the other, each for its seconds, with their transitions"><input id="p-cycle" type="checkbox">Cycle</label>
 <button id="p-restart" class="s" title="Start the preview from the beginning (scrolling, animations, screen times)">Restart</button>
 </div>
 <div class="lcdbox"><canvas id="lcd" width="320" height="170" style="width:640px;max-width:100%;aspect-ratio:320/170;border-radius:4px"></canvas></div>
@@ -609,6 +610,77 @@ function makeShapes(target, hw, color, env) {
   return shapes;
 }
 
+// Screen transitions as the TFT does them (compose() in lcd.c). o, n: the
+// old and the new screen, d: the frame, as ImageData pixels of 320 x 170;
+// dir 1 forwards (next screen), -1 backwards; e 0 (old) - 1 (new)
+const TRANSITIONS = ['none', 'fade', 'slide', 'slide-up', 'cover', 'wipe', 'iris', 'blinds', 'dissolve', 'random'];
+function transEase(p) { return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2; }
+function transPick(type) {
+  return type === 'random' ? TRANSITIONS[1 + Math.floor(Math.random() * (TRANSITIONS.length - 2))] : type || 'slide';
+}
+function transCompose(o, n, d, type, dir, e) {
+  const W = 320, H = 170;
+  const cl = v => v < 0 ? 0 : v > 1 ? 1 : v;
+  const mix = (i, a) => {
+    d[i] = o[i] + (n[i] - o[i]) * a; d[i + 1] = o[i + 1] + (n[i + 1] - o[i + 1]) * a;
+    d[i + 2] = o[i + 2] + (n[i + 2] - o[i + 2]) * a; d[i + 3] = 255;
+  };
+  const cp = (i, s, j) => { d[i] = s[j]; d[i + 1] = s[j + 1]; d[i + 2] = s[j + 2]; d[i + 3] = 255; };
+  const offX = Math.round(e * W), offY = Math.round(e * H);
+  const rIris = e * (Math.hypot(W, H) / 2 + 10);
+  for (let y = 0; y < H; y++) {
+    let la = 0;
+    if (type === 'blinds') {
+      const nb = 10, bh = Math.ceil(H / nb), band = Math.floor(y / bh);
+      const ly = dir > 0 ? y % bh : bh - 1 - y % bh, k = dir > 0 ? band : nb - 1 - band;
+      la = cl(((e * 1.6 - 0.6 * k / (nb - 1)) * (bh + 4) - ly) / 4);
+    }
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4;
+      switch (type) {
+        case 'fade': mix(i, e); break;
+        case 'slide':
+          if (dir > 0) x < W - offX ? cp(i, o, i + offX * 4) : cp(i, n, i - (W - offX) * 4);
+          else x < offX ? cp(i, n, i + (W - offX) * 4) : cp(i, o, i - offX * 4);
+          break;
+        case 'slide-up':
+          if (dir > 0) y < H - offY ? cp(i, o, i + offY * W * 4) : cp(i, n, i - (H - offY) * W * 4);
+          else y < offY ? cp(i, n, i + (H - offY) * W * 4) : cp(i, o, i - offY * W * 4);
+          break;
+        case 'cover':
+          if (dir > 0 ? x >= W - offX : x < offX) cp(i, n, dir > 0 ? i - (W - offX) * 4 : i + (W - offX) * 4);
+          else { const k = 1 - 0.7 * e; d[i] = o[i] * k; d[i + 1] = o[i + 1] * k; d[i + 2] = o[i + 2] * k; d[i + 3] = 255; }
+          break;
+        case 'wipe': mix(i, cl((e * (W + 48) - (dir > 0 ? x : W - 1 - x)) / 48)); break;
+        case 'iris': mix(i, cl((rIris - Math.hypot(x - W / 2 + 0.5, y - H / 2 + 0.5)) / 10)); break;
+        case 'blinds': mix(i, la); break;
+        case 'dissolve': {
+          let h = (Math.imul(x >> 2, 73856093) ^ Math.imul(y >> 2, 19349663)) >>> 0;
+          h = Math.imul(h ^ (h >>> 13), 0x5bd1e995) >>> 0;
+          mix(i, cl((e * 1.25 * 1024 - ((h >>> 22) & 0x3ff)) / 256));
+        } break;
+        default: cp(i, n, i);
+      }
+    }
+  }
+}
+// A transition on a canvas: old is the ImageData of what was shown. Each
+// frame: draw the new screen on the canvas, then call step(), which mixes
+// it with the old one; it returns false when the transition is over.
+function transStart(canvas, old, type, dir, ms) {
+  const t0 = performance.now(), ctx = canvas.getContext('2d');
+  return {
+    step() {
+      const p = (performance.now() - t0) / (ms || 400);
+      if (p >= 1 || type === 'none') return false;
+      const nw = ctx.getImageData(0, 0, 320, 170), out = ctx.createImageData(320, 170);
+      transCompose(old.data, nw.data, out.data, type, dir, transEase(p));
+      ctx.putImageData(out, 0, 0);
+      return true;
+    }
+  };
+}
+
 // Draw as the TFT does (lcd.c): 320 x 170 pixels in cells, the largest font
 // that fits, user glyphs as 5 x 8 dots over the cell
 function drawLcd(canvas, hw, frame, color, lit, on) {
@@ -668,6 +740,19 @@ let layout = {};
 let tab = 'screens';
 let sel = {screens: 0, alarms: 0, vars: 0, images: 0};
 let previewStart = performance.now();
+let previewTrans = null, shownWhat = null; // Transition playing in the preview, what was drawn last
+
+// Play the transition of screen 'to' (s<n>) in the preview, from what it shows
+function previewTransition(from, to, dir) {
+  if (!from || from[0] !== 's' || to[0] !== 's' || from === to) return;
+  const sc = layout.screens?.[+to.slice(1)];
+  if (!sc) return;
+  const set = layout.settings || {};
+  const cv = $('lcd');
+  previewTrans = transStart(cv, cv.getContext('2d').getImageData(0, 0, 320, 170),
+    transPick(sc.transition || set.transition || 'slide'), dir ?? (+to.slice(1) > +from.slice(1) ? 1 : -1),
+    Math.min(3000, Math.max(50, set.transitionTime || 400)));
+}
 const hw = {cols: 20, rows: 6, charset: 'TFT', theme: 'dark', dots: true, maxFont: 0};
 let nodeName = 'VSCP T-Display S3', nodeIp = '192.168.1.50';
 const $ = id => document.getElementById(id);
@@ -833,7 +918,13 @@ const TABS = {
             field('Backlight', s, 'color', 'color'),
             el('button', {class: 's', title: 'No backlight colour for this screen: use the display\'s own', onclick: () => { delete s.color; changed(true); }}, 'No colour'),
             field('On', s, 'enabled', 'check', {def: true}),
-            field('Only with data', s, 'requireData', 'check')),
+            field('Only with data', s, 'requireData', 'check'),
+            el('label', {title: 'How the screen comes in. (layout): the transition of the Settings tab'}, 'Transition', (() => {
+              const i = el('select', {class: 'w2'}, ['(layout)', ...TRANSITIONS].map(o => el('option', {value: o}, o)));
+              i.value = s.transition || '(layout)';
+              i.onchange = () => { if (i.value === '(layout)') delete s.transition; else s.transition = i.value; changed(); };
+              return i;
+            })())),
           linesEditor(s),
           el('div', {class: 'info'}, 'Images on the screen (column x, row y, from 0):'),
           s.images.map((ov, k) => el('div', {class: 'row'},
@@ -981,7 +1072,11 @@ const TABS = {
         field('Scroll start delay ms', s, 'scrollDelay', 'int', {ph: '1500'}),
         field('Gap (characters)', s, 'scrollGap', 'int', {ph: '4'}),
         field('Message seconds', s, 'messageTime', 'int', {ph: '10', tip: 'How long CLASS1.DISPLAY text is shown, 0 = until cleared'}),
-        field('Text for no value', s, 'staleText', 'text', {w: 'w1', ph: '--'})));
+        field('Text for no value', s, 'staleText', 'text', {w: 'w1', ph: '--'})),
+      el('div', {class: 'row'},
+        field('Screen transition', s, 'transition', 'select', {options: TRANSITIONS, def: 'slide',
+          tip: 'How a new screen comes in (a screen can have its own). Choose another screen in the preview, or Cycle, to see it'}),
+        field('Transition ms', s, 'transitionTime', 'int', {ph: '400', tip: 'How long it takes, 50-3000 ms'})));
   },
 
   json() {
@@ -1060,6 +1155,23 @@ function tick() {
   const t = $('p-run').checked ? performance.now() - previewStart : 0;
   const isAlarm = what[0] === 'a';
   const target = (isAlarm ? layout.alarms : layout.screens)?.[+what.slice(1)];
+  // Cycle: the next screen that is on, after this one's seconds
+  if (target && !isAlarm && $('p-cycle').checked && $('p-run').checked && !previewTrans &&
+      t > (target.duration || 5) * 1000) {
+    const all = layout.screens || [], cur = +what.slice(1);
+    for (let k = 1; k <= all.length; k++) {
+      const i = (cur + k) % all.length;
+      if (all[i].enabled === false) continue;
+      if (i !== cur) {
+        previewTransition(what, 's' + i, 1);
+        $('p-what').value = 's' + i;
+      }
+      previewStart = performance.now();
+      break;
+    }
+    requestAnimationFrame(tick);
+    return;
+  }
   if (target) {
     const e = env(t, isAlarm ? target : null);
     e.screenNo = +what.slice(1) + 1;
@@ -1074,6 +1186,8 @@ function tick() {
       if (m === 'display' || m === 'both') on = ph;
     }
     drawLcd($('lcd'), hw, frame, target.color || $('d-color').value, lit, on);
+    if (previewTrans && !previewTrans.step()) previewTrans = null;
+    shownWhat = what;
     const unknown = [];
     for (const l of target.lines || []) {
       const txt = typeof l === 'string' ? l : l.text;
@@ -1155,7 +1269,7 @@ $('file').onchange = async e => {
   e.target.value = '';
 };
 $('p-restart').onclick = () => { previewStart = performance.now(); };
-$('p-what').onchange = () => { previewStart = performance.now(); };
+$('p-what').onchange = () => { previewTransition(shownWhat, $('p-what').value); previewStart = performance.now(); };
 $('d-cols').oninput = () => { hw.cols = Math.min(40, Math.max(8, +$('d-cols').value || 16)); };
 $('d-rows').oninput = () => { hw.rows = Math.min(8, Math.max(1, +$('d-rows').value || 6)); };
 $('d-theme').onchange = () => { hw.theme = $('d-theme').value; };

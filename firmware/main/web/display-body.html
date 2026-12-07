@@ -41,6 +41,78 @@
   const canvas = $('lcd');
   const ctx = canvas.getContext('2d');
   let state = null;
+  let lastSeq = null, trans = null; // The node's last screen transition, the one playing
+
+  // Screen transitions as the TFT does them (compose() in lcd.c). o, n: the
+  // old and the new screen, d: the frame, as ImageData pixels of 320 x 170;
+  // dir 1 forwards (next screen), -1 backwards; e 0 (old) - 1 (new)
+  const TRANSITIONS = ['none', 'fade', 'slide', 'slide-up', 'cover', 'wipe', 'iris', 'blinds', 'dissolve', 'random'];
+  function transEase(p) { return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2; }
+  function transPick(type) {
+    return type === 'random' ? TRANSITIONS[1 + Math.floor(Math.random() * (TRANSITIONS.length - 2))] : type || 'slide';
+  }
+  function transCompose(o, n, d, type, dir, e) {
+    const W = 320, H = 170;
+    const cl = v => v < 0 ? 0 : v > 1 ? 1 : v;
+    const mix = (i, a) => {
+      d[i] = o[i] + (n[i] - o[i]) * a; d[i + 1] = o[i + 1] + (n[i + 1] - o[i + 1]) * a;
+      d[i + 2] = o[i + 2] + (n[i + 2] - o[i + 2]) * a; d[i + 3] = 255;
+    };
+    const cp = (i, s, j) => { d[i] = s[j]; d[i + 1] = s[j + 1]; d[i + 2] = s[j + 2]; d[i + 3] = 255; };
+    const offX = Math.round(e * W), offY = Math.round(e * H);
+    const rIris = e * (Math.hypot(W, H) / 2 + 10);
+    for (let y = 0; y < H; y++) {
+      let la = 0;
+      if (type === 'blinds') {
+        const nb = 10, bh = Math.ceil(H / nb), band = Math.floor(y / bh);
+        const ly = dir > 0 ? y % bh : bh - 1 - y % bh, k = dir > 0 ? band : nb - 1 - band;
+        la = cl(((e * 1.6 - 0.6 * k / (nb - 1)) * (bh + 4) - ly) / 4);
+      }
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4;
+        switch (type) {
+          case 'fade': mix(i, e); break;
+          case 'slide':
+            if (dir > 0) x < W - offX ? cp(i, o, i + offX * 4) : cp(i, n, i - (W - offX) * 4);
+            else x < offX ? cp(i, n, i + (W - offX) * 4) : cp(i, o, i - offX * 4);
+            break;
+          case 'slide-up':
+            if (dir > 0) y < H - offY ? cp(i, o, i + offY * W * 4) : cp(i, n, i - (H - offY) * W * 4);
+            else y < offY ? cp(i, n, i + (H - offY) * W * 4) : cp(i, o, i - offY * W * 4);
+            break;
+          case 'cover':
+            if (dir > 0 ? x >= W - offX : x < offX) cp(i, n, dir > 0 ? i - (W - offX) * 4 : i + (W - offX) * 4);
+            else { const k = 1 - 0.7 * e; d[i] = o[i] * k; d[i + 1] = o[i + 1] * k; d[i + 2] = o[i + 2] * k; d[i + 3] = 255; }
+            break;
+          case 'wipe': mix(i, cl((e * (W + 48) - (dir > 0 ? x : W - 1 - x)) / 48)); break;
+          case 'iris': mix(i, cl((rIris - Math.hypot(x - W / 2 + 0.5, y - H / 2 + 0.5)) / 10)); break;
+          case 'blinds': mix(i, la); break;
+          case 'dissolve': {
+            let h = (Math.imul(x >> 2, 73856093) ^ Math.imul(y >> 2, 19349663)) >>> 0;
+            h = Math.imul(h ^ (h >>> 13), 0x5bd1e995) >>> 0;
+            mix(i, cl((e * 1.25 * 1024 - ((h >>> 22) & 0x3ff)) / 256));
+          } break;
+          default: cp(i, n, i);
+        }
+      }
+    }
+  }
+  // A transition on a canvas: old is the ImageData of what was shown. Each
+  // frame: draw the new screen on the canvas, then call step(), which mixes
+  // it with the old one; it returns false when the transition is over.
+  function transStart(canvas, old, type, dir, ms) {
+    const t0 = performance.now(), ctx = canvas.getContext('2d');
+    return {
+      step() {
+        const p = (performance.now() - t0) / (ms || 400);
+        if (p >= 1 || type === 'none') return false;
+        const nw = ctx.getImageData(0, 0, 320, 170), out = ctx.createImageData(320, 170);
+        transCompose(old.data, nw.data, out.data, type, dir, transEase(p));
+        ctx.putImageData(out, 0, 0);
+        return true;
+      }
+    };
+  }
 
   // Draw the shapes (bars, gauges, charts, boxes) as lcd.c does. g: the grid
   // {x0, y0, cw, ch}; bg: background [r, g, b]; k: brightness 0-1
@@ -189,9 +261,26 @@
     return String(t).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
   }
 
+  // Play the transition the node played, then show the screen
+  function animate() {
+    draw(state);
+    if (trans && trans.step()) {
+      requestAnimationFrame(animate);
+    } else {
+      trans = null;
+      draw(state);
+    }
+  }
+
   function show(s) {
     state = s;
-    draw(s);
+    const seq = s.transition ? s.transition.seq : 0;
+    if (lastSeq !== null && seq !== lastSeq && s.mode === 'screen' && !trans) {
+      trans = transStart(canvas, ctx.getImageData(0, 0, 320, 170), s.transition.type, s.transition.dir, s.transition.ms);
+      animate();
+    }
+    lastSeq = seq;
+    if (!trans) draw(s);
     $('st').innerHTML = 'Showing <b>' + esc(s.mode === 'screen' ? (s.screenName || '-') : s.mode) + '</b>' +
       (s.alarm ? ' &mdash; <span class="al-on">alarm ' + esc(s.alarm) + '</span>' : '') +
       ' &mdash; ' + s.cols + 'x' + s.rows + ' &mdash; ' + esc(s.lcd);

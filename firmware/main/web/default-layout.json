@@ -5,7 +5,9 @@
     "scrollDelay": 1500,
     "scrollGap": 4,
     "messageTime": 10,
-    "staleText": "--"
+    "staleText": "--",
+    "transition": "slide",
+    "transitionTime": 400
   },
   "vars": [
     {
@@ -162,6 +164,7 @@
     {
       "name": "System",
       "duration": 6,
+      "transition": "wipe",
       "color": "#60e0a0",
       "lines": [
         "Wi-Fi signal",
@@ -243,6 +246,7 @@
     {
       "name": "Climate",
       "duration": 6,
+      "transition": "iris",
       "requireData": true,
       "color": "#ffb030",
       "lines": [
@@ -318,6 +322,7 @@
     {
       "name": "Door",
       "duration": 4,
+      "transition": "blinds",
       "requireData": true,
       "color": "#80ff80",
       "lines": [
@@ -343,6 +348,7 @@
     {
       "name": "Node",
       "duration": 6,
+      "transition": "cover",
       "color": "#ffffff",
       "lines": [
         {

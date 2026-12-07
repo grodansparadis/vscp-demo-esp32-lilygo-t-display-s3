@@ -24,11 +24,11 @@ the browser, with a live preview of the display, and works in two ways:
 
 | Tab | What you edit |
 | --- | ------------- |
-| Screens | Name, seconds, font, colour, *Only with data*, up to eight rows with alignment, scrolling and colour, images placed on cells, and [widgets](templates.md#widgets): bars, gauges, charts and boxes |
+| Screens | Name, seconds, font, colour, *Only with data*, up to eight rows with alignment, scrolling and colour, images placed on cells, and [widgets](templates.md#widgets): bars, gauges, charts and boxes, and the transition it comes in with |
 | Alarms | The start event, the clear event, colour, blinking, time out and the rows |
 | Variables | Filter, value kind, offset, scale, format, unit, stale time, value-to-text map, and a **sample** value for the preview |
 | Glyphs & images | Click pixels in a 5x8 grid per cell. Images can be several cells and have frames (animations) |
-| Settings | Scroll speed, delay and gap, message time, the text for "no value" |
+| Settings | Scroll speed, delay and gap, message time, the text for "no value", the [screen transition](templates.md#transitions) and its time |
 | JSON | The whole layout as text, to copy or change by hand |
 | Markers | A list of all [markers](templates.md#markers) |
 
@@ -40,6 +40,10 @@ digits, rolling rows, animated images and widgets (a chart gets a made up
 history around the sample value), the colours in the chosen theme
 and, for alarms, the blinking. It uses the
 **sample** values of the variables and the computer's clock.
+
+When you choose another screen in the preview, it comes in with its
+[transition](templates.md#transitions), as on the display. Tick **Cycle**
+to show the screens one after the other, each for its seconds.
 
 Under the preview the editor shows how many of the eight user glyphs the
 screen needs, and warns about unknown markers. Choose another display

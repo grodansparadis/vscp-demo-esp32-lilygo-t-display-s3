@@ -3,6 +3,19 @@
 Every change that goes into a release is listed here, newest release first.
 Add each change under **Unreleased** when it is made.
 
+## Unreleased
+
+- Screen transitions: a new screen comes in with an animation (`slide`,
+  `slide-up`, `cover`, `fade`, `wipe`, `iris`, `blinds`, `dissolve` or
+  `random`), set for all screens (`settings.transition`,
+  `settings.transitionTime`) or per screen (`transition`). The next screen
+  comes from the right, the previous one from the left. Drawn at 85-135
+  frames a second from a copy of the screen in PSRAM. The built in layout
+  shows several of them.
+- The web display page and the template editor's preview play the same
+  transitions; the editor can set them and has a **Cycle** preview. The
+  state API has the last `transition`.
+
 ## v0.0.3 - 2026-12-07
 
 - The System screen of the built in layout charts the Wi-Fi signal
