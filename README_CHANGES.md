@@ -3,7 +3,7 @@
 Every change that goes into a release is listed here, newest release first.
 Add each change under **Unreleased** when it is made.
 
-## Unreleased
+## v0.0.4 - 2026-12-07
 
 - Screen transitions: a new screen comes in with an animation (`slide`,
   `slide-up`, `cover`, `fade`, `wipe`, `iris`, `blinds`, `dissolve` or
