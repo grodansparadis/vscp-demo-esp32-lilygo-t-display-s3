@@ -66,3 +66,10 @@ and set the grid under **Configuration → Display hardware**. See
 MIT, see [LICENSE](LICENSE). The documentation is CC BY 4.0. The fonts in
 `firmware/main/font_data.c` are made from DejaVu Sans Mono Bold (Bitstream
 Vera licence, DejaVu changes public domain).
+
+## Manual as PDF
+
+The whole manual is available as a PDF:
+[vscp-demo-esp32-lilygo-t-display-s3.pdf](https://github.com/grodansparadis/vscp-demo-esp32-lilygo-t-display-s3/releases/download/docs-latest/vscp-demo-esp32-lilygo-t-display-s3.pdf) (latest, made from the docs on main).
+Every release includes the PDF manual of its own version, made by the
+**PDF manual** workflow; see [docs/tools/README.md](docs/tools/README.md).

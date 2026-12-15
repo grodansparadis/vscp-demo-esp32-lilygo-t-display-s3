@@ -62,3 +62,6 @@ firmware/sdkconfig.old
 
 # Python
 __pycache__/
+
+# PDF manual made locally (docs tools/make-pdf.mjs)
+/docs/vscp-demo-esp32-lilygo-t-display-s3.pdf
